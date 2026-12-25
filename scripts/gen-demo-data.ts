@@ -162,6 +162,8 @@ export function generate(seed: number): GeneratedFile[] {
   const drop = sample(rng, CUSTOMERS, (CUSTOMERS * ROW_DROP_BPS) / 10_000);
   add('customers.clean.row-drop.csv', CLEAN_COLUMNS, clean.filter((_, i) => !drop.has(i)), `Beat 5: ${drop.size} rows (8%) silently dropped; fails row_count_range.`);
 
+  add('customers.clean.missing-column.csv', CLEAN_COLUMNS.slice(0, 4), clean.map((r) => r.slice(0, 4)), 'email_valid column missing; fails csv_columns_exact.');
+
   const tagRows = clean.map((r) => [...r]);
   const target = tagRows.findIndex((r) => r[1] !== '');
   tagRows[target]![1] += [...TAG_PAYLOAD].map((ch) => String.fromCodePoint(0xe0000 + ch.codePointAt(0)!)).join('');
