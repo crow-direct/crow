@@ -89,17 +89,17 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
   }, 300_000);
 
   type W = Awaited<ReturnType<typeof operators>>;
-  async function released(receiptTimeoutMs?: number) {
+  async function released(receiptTimeoutMs?: number, timing: Record<string, number> = {}) {
     const w = await operators(receiptTimeoutMs);
-    const d = await held(w);
+    const d = await held(w, timing);
     const snapshot = await anvil.rpc<Hex>('evm_snapshot', []);
     await d.seller.deliver(d.offer.terms, new TextEncoder().encode(CSV));
     await untilBoth(d.buyer, d.id, ['Released'], 60_000);
     await w.demo.close();
     return { w, id: d.id, snapshot };
   }
-  async function lost(receiptTimeoutMs?: number) {
-    const { w, id, snapshot } = await released(receiptTimeoutMs);
+  async function lost(receiptTimeoutMs?: number, timing: Record<string, number> = {}) {
+    const { w, id, snapshot } = await released(receiptTimeoutMs, timing);
     await takeBack(snapshot);
     const [delivery] = (w.evm as unknown as { books: Map<Hex, { steps: Array<{ data: Hex }> }> }).books.get(id)!.steps.slice(1);
     return { w, id, delivery: delivery!.data };
@@ -202,6 +202,25 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
     expect(await drive(w, id, 60), w.errors.join('\n')).toMatchObject({ stage: 'Held', shown: 'Released', setBack: false });
     await move(w, 60);
     expect(await drive(w, id, 600, ['Released', 'Refunded']), w.errors.join('\n')).toMatchObject({ stage: 'Refunded', shown: 'Refunded', setBack: true });
+  }, 300_000);
+
+  const relayerOf = async (w: W) => ((await (await w.world.fetch(new Request('http://relayer.test/.well-known/holdback.json'), { node: 0, origin: 'http://relayer.test', client: 'relayer-test' })).json()) as J).demo.relayer;
+
+  it('lost.35-minutes (crow#1329): every resend fails for 35 minutes with hours left to deliver; discovery names the deal after 5 minutes, and the deal is still paid', async () => {
+    const { w, id } = await lost(undefined, { deliverWithinSec: 9_000, judgeWithinSec: 1_800, fallbackWithinSec: 600 });
+    const cure = await replaced(w.chain, { simulate: async () => { throw silent(); } });
+    await drive(w, id, 150);
+    expect((await relayerOf(w)).failing).toBeUndefined();
+    await drive(w, id, 200);
+    expect((await relayerOf(w)).failing).toEqual([{ commitmentId: id, since: expect.stringMatching(/Z$/), error: 'the node gives no usable answer' }]);
+    await move(w, 1_500);
+    expect(await drive(w, id, 270), w.errors.join('\n')).toMatchObject({ stage: 'Held', shown: 'Held', setBack: true });
+    expect((await relayerOf(w)).failing).toHaveLength(1);
+    await cure();
+    expect(await drive(w, id, 900, ['Released', 'Refunded']), w.errors.join('\n')).toMatchObject({ stage: 'Released' });
+    expect(w.errors.join('\n')).toMatch(/this operator sent the same signed delivery again: 0x/);
+    await drive(w, id, 10);
+    expect((await relayerOf(w)).failing).toBeUndefined();
   }, 300_000);
 
   it('attack.round7.one-stale: after a minute without an answer, one pass in which a node still on the old blocks answers WrongStage sets nothing back', async () => {
@@ -378,6 +397,7 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
       await move(w, 61);
       expect(await passMs()).toBeLessThan(8_000);
       expect(await used()).toBe(before);
+      expect((await relayerOf(w)).lowLanes).toEqual(lanes.map(lc));
       await end();
       const filled = async () => (await Promise.all(lanes.map((a) => anvil.publicClient.getBalance({ address: a })))).every((b) => b > 10n ** 17n);
       for (let i = 0; i < 60 && !(await filled()); i++) await sleep(500);
@@ -385,6 +405,7 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
       const relayer = w.chain as unknown as { fills: Map<string, unknown> };
       for (let i = 0; i < 100 && relayer.fills.size > 0; i++) await sleep(100);
       expect(relayer.fills.size).toBe(0);
+      expect((await relayerOf(w)).lowLanes).toBeUndefined();
       await move(w, 61);
       w.errors.length = 0;
       await w.world.work();

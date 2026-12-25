@@ -142,6 +142,8 @@ export interface Book {
   steps?: ChainStep[];
   kept?: { deliveries: Delivery[]; decisions: Decision[] };
   takenBack?: { at: Timestamp; stage: string };
+  doubt?: number;
+  owed?: { delivery: Hex32; since: number; reverts?: number; sent?: SentTx };
 }
 
 export interface ChainStep extends FoundStep {
@@ -634,8 +636,8 @@ export class EvmSettlement implements Settlement {
         for (const e of r.result.events) legacy(e);
         for (const e of this.idempotency.get(key)?.result.events ?? []) legacy(e);
       }
-      if (book.base || book.steps || book.kept || book.takenBack) {
-        for (const k of ['base', 'steps', 'kept', 'takenBack'] as const) delete book[k];
+      if (book.base || book.steps || book.kept || book.takenBack || book.owed || book.doubt !== undefined) {
+        for (const k of ['base', 'steps', 'kept', 'takenBack', 'owed', 'doubt'] as const) delete book[k];
         this.dirty.add(id);
       }
       if (out.removed.length || out.events.length) this.dirty.add(id);
@@ -1592,6 +1594,7 @@ export class EvmSettlement implements Settlement {
     book.delivery = d;
     this.keep(book, d);
     delete book.carried;
+    delete book.owed;
     book.held = d.encryptedKeys.map(signedEnvelope);
     this.releaseHeld(book, id, book.state.terms.adjudication.adjudicator, actor, via, 'delivery', at);
   }
@@ -1789,6 +1792,7 @@ export class EvmSettlement implements Settlement {
     const old = book.steps ?? [];
     const { carried } = book;
     const was = book.behind?.stage ?? book.state.kind;
+    const landed = was === 'Held' ? undefined : book.delivery;
     for (const d of [book.delivery, carried, postedOf(book)]) this.keep(book, d);
     for (const x of old) this.unsee(id, x.tx, book);
     book.steps = [];
@@ -1812,6 +1816,11 @@ export class EvmSettlement implements Settlement {
       this.fallBehind(id, book, { hash: txs.at(-1)?.hash ?? ('0x' as Hex) }, { stage }, `the contract holds this deal ${stage}, while this node's book rebuilt it to ${book.state.kind}.`);
     }
     if (carried && book.state.kind === 'Held') book.carried = carried;
+    if (landed && stage === 'Held' && book.state.kind === 'Held') {
+      const call = lc(this.deliverData(book, landed));
+      const { reverts, sent } = old.findLast((x) => lc(x.data).startsWith(call) || !this.repeats(x.to)) ?? {};
+      book.owed = { delivery: deliveryHash(landed), since: book.doubt ?? this.nowMs(), ...(reverts ? { reverts } : {}), ...(sent ? { sent } : {}) };
+    }
     const now = book.steps as ChainStep[];
     for (const y of now) {
       const x = old.find((o) => o.data === y.data);
@@ -1872,42 +1881,105 @@ export class EvmSettlement implements Settlement {
       const book = this.books.get(id);
       const sent: string[] = [];
       let refused: ContractRefused | undefined;
-      const ours = [this.world.deployment.rules, this.world.deployment.multicall].map(lc);
       for (const step of book?.steps ?? []) {
-        if (!step.to || !ours.includes(lc(step.to)) || (await this.landedNow(step.again ?? step.tx))) continue;
-        const tx = { to: step.to, data: step.data };
+        if (await this.landedNow(step.again ?? step.tx)) continue;
         const late = await this.receiptOfAny(step.sent?.hashes ?? []);
         if (late) {
           this.resent(id, step, late.transactionHash, late.status);
           sent.push(late.transactionHash);
           continue;
         }
+        const ours = this.repeats(step.to);
+        const tx = ours ? { to: step.to!, data: step.data } : await this.lostDelivery(id, book!);
+        if (!tx) {
+          refused = new ContractRefused(`it was sent through another contract (${step.to ?? 'a new one'}), so this operator cannot send it again`);
+          continue;
+        }
         if ((step.reverts ?? 0) >= RESEND_REVERTS_MAX) {
           refused = new ContractRefused(`it landed and reverted ${RESEND_REVERTS_MAX} times, so it is not sent again`);
           continue;
         }
-        try {
-          await this.world.simulate({ from: this.world.senderFor(id), ...tx });
-        } catch (e) {
-          if (revertName(this.abi, revertData(e)) === undefined) throw e;
-          await this.refusedFree(id, tx, e as Error);
-          refused = new ContractRefused((e as Error).message, { cause: e });
-          continue;
-        }
-        const mined = await this.world.send({ lane: id, ...tx, waitMs: RESEND_WAIT_MS, ...(step.sent ? { prior: step.sent } : {}) }).catch((e: unknown) => {
-          if (e instanceof NotMined && e.sent) {
-            step.sent = e.sent;
-            this.dirty.add(id);
-          }
-          throw e;
+        const mined = await this.sendAgain(id, tx, step).catch((e: unknown) => {
+          if (!(e instanceof ContractRefused)) throw e;
+          refused = e;
         });
+        if (!mined) continue;
         this.resent(id, step, mined.hash, mined.status);
-        sent.push(mined.hash);
+        sent.push(ours ? mined.hash : `${mined.hash} (the signed delivery, which first went through another contract, ${step.to ?? 'a new one'})`);
       }
       if (!sent.length && refused) throw refused;
       this.balanceCache.clear();
       return sent;
     });
+  }
+
+  private async sendAgain(id: Hex32, tx: { to: Address; data: Hex }, from: { sent?: SentTx }): Promise<Mined> {
+    try {
+      await this.world.simulate({ from: this.world.senderFor(id), ...tx });
+    } catch (e) {
+      if (revertName(this.abi, revertData(e)) === undefined) throw e;
+      await this.refusedFree(id, tx, e as Error);
+      throw new ContractRefused((e as Error).message, { cause: e });
+    }
+    return this.world.send({ lane: id, ...tx, waitMs: RESEND_WAIT_MS, ...(from.sent ? { prior: from.sent } : {}) }).catch((e: unknown) => {
+      if (e instanceof NotMined && e.sent) {
+        from.sent = e.sent;
+        this.dirty.add(id);
+      }
+      throw e;
+    });
+  }
+
+  private async lostDelivery(id: Hex32, book: Book, d = book.delivery): Promise<{ to: Address; data: Hex } | undefined> {
+    if (!d || isPruned(book.state.terms as AnyCommitmentTerms | PrunedCommitmentTerms) || (await this.stage(id)).stage !== 'Held') return undefined;
+    return { to: this.world.deployment.rules, data: this.deliverData(book, d) };
+  }
+
+  private deliverData(book: Book, d: Delivery): Hex {
+    return encodeFunctionData({ abi: this.world.abis.rules, functionName: 'deliver', args: [termsView(book.state.terms), deliveryView(d), d.signature] });
+  }
+
+  private repeats(to: Address | null): boolean {
+    return !!to && [this.world.deployment.rules, this.world.deployment.multicall].map(lc).includes(lc(to));
+  }
+
+  owedDeliveries(): Array<{ id: Hex32; since: number; by: number }> {
+    const now = this.nowMs();
+    return [...this.books].flatMap(([id, b]) => {
+      const by = b.owed && b.state.kind === 'Held' ? Date.parse(b.state.terms.timing.deliverBy) : 0;
+      return now < by ? [{ id, since: b.owed!.since, by }] : [];
+    });
+  }
+
+  redeliver(id: Hex32): Promise<Hex | null> {
+    return this.enqueue(id, async () => {
+      const book = this.books.get(id);
+      const owed = book?.owed;
+      if (!book || !owed || book.state.kind !== 'Held') return null;
+      const late = await this.receiptOfAny(owed.sent?.hashes ?? []);
+      const tx = late ? undefined : await this.lostDelivery(id, book, this.copies(book).find((x) => lc(deliveryHash(x)) === lc(owed.delivery)));
+      if (!late && !tx) return null;
+      if ((owed.reverts ?? 0) >= RESEND_REVERTS_MAX) throw new ContractRefused(`it landed and reverted ${RESEND_REVERTS_MAX} times, so it is not sent again`);
+      const { hash, status } = late ? { hash: late.transactionHash, status: late.status } : await this.sendAgain(id, tx!, owed);
+      delete owed.sent;
+      if (status !== 'success') owed.reverts = (owed.reverts ?? 0) + 1;
+      this.dirty.add(id);
+      this.done(hash);
+      if (status !== 'success') throw new Error(`it landed and reverted in ${hash}`);
+      return hash;
+    });
+  }
+
+  doubts(): Map<Hex32, number> {
+    return new Map([...this.books].flatMap(([id, b]) => (b.doubt === undefined ? [] : [[id, b.doubt] as const])));
+  }
+
+  setDoubt(id: Hex32, since?: number): void {
+    const book = this.books.get(id);
+    if (!book || book.doubt === since) return;
+    if (since === undefined) delete book.doubt;
+    else book.doubt = since;
+    this.dirty.add(id);
   }
 
   private resent(id: Hex32, step: ChainStep, hash: Hex, status: 'success' | 'reverted'): void {

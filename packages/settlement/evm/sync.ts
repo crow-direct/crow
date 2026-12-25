@@ -322,7 +322,8 @@ export class ChainSync {
   private wrongSince: number | undefined;
   private lowSince: number | undefined;
   private turn = 0;
-  private readonly suspects = new Map<Hex32, number>();
+  private readonly suspects: Map<Hex32, number>;
+  private readonly resumed: Set<Hex32>;
   private readAt: { block: string; at: number } | undefined;
   private storedAt: number | undefined;
 
@@ -331,6 +332,8 @@ export class ChainSync {
     cursor: (Cursor & { at?: number }) | null = null,
     private readonly resent?: (id: Hex32) => boolean,
   ) {
+    this.suspects = evm.doubts?.() ?? new Map();
+    this.resumed = new Set(this.suspects.keys());
     if (cursor) {
       const { at, ...rest } = cursor;
       this.stored = rest;
@@ -477,10 +480,14 @@ export class ChainSync {
     for (const id of [...all.slice(start), ...all.slice(0, start)].slice(0, CHECKS_PER_PASS)) {
       const since = this.suspects.get(id);
       const waited = since === undefined ? 0 : now - since;
-      const r = await this.evm.reconcile(id, from, waited >= REMOVED_AFTER_MS && (waited >= WRONG_CHAIN_MS || (this.resent?.(id) ?? true)) ? { skipSilent: waited >= WRONG_CHAIN_MS } : null);
-      if (r !== 'missing') this.suspects.delete(id);
-      else if (since === undefined) {
+      const resumed = this.resumed.delete(id);
+      const r = await this.evm.reconcile(id, from, !resumed && waited >= REMOVED_AFTER_MS && (waited >= WRONG_CHAIN_MS || (this.resent?.(id) ?? true)) ? { skipSilent: waited >= WRONG_CHAIN_MS } : null);
+      if (r !== 'missing') {
+        this.suspects.delete(id);
+        this.evm.setDoubt?.(id);
+      } else if (since === undefined) {
         this.suspects.set(id, now);
+        this.evm.setDoubt?.(id, now);
         this.evm.world.rewritten?.();
       }
       if (r === 'rolled back') rolledBack++;
@@ -500,6 +507,10 @@ export class ChainSync {
     if (!this.suspects.size) return [];
     const now = Date.parse(this.evm.now());
     return [...this.suspects].filter(([, since]) => now - since >= minAgeMs).map(([id]) => id);
+  }
+
+  doubtedSince(id: Hex32): number | undefined {
+    return this.suspects.get(id);
   }
 
   suspected(withinMs = Infinity): number {
