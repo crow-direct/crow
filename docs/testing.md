@@ -114,8 +114,8 @@ An adversarial run only tests the protocol if no party can sign as another. A ru
 
 ## Rules for adding tests
 
-- Every bug fix adds or changes a scenario fixture that fails before the fix.
-- Every new defense adds an `attack.` fixture.
+- Every bug fix adds a case that fails before the fix: a row in an existing test table or fixture, and a new file only when no existing one covers the rule.
+- Every new defense adds an attack case the same way: a row in an existing table or `attack.` fixture, and a new file only when no existing one covers the rule.
 - Every new actor or timeout adds a `neutrality.` fixture.
 - Do not snapshot UI markup, provider SDK internals or log formatting.
 - Do not test model quality in CI. That belongs to the calibration harness, which is not built yet (T-301).
