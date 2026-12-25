@@ -80,7 +80,7 @@ Whoever runs the one command gives the key for that run. If Rafa keeps one for r
 - `TIMEOUT_SENDER_KEY`: `examples/send-timeout.ts`, a real send only.
 - `CROW_REHEARSAL_PAYMENT_KEY`: `examples/audit-deal.ts --live`, a test key.
 - `DEPLOY_CROSSCHECK_RPC`: `contracts/script/deploy-sepolia.sh`, a secret when keyed.
-- `SEPOLIA_FORK_RPC`: the fork tests; CI passes a public node.
+- `SEPOLIA_FORK_RPC` and `BASE_SEPOLIA_FORK_RPC`: the fork tests; CI passes a public node for Base Sepolia.
 - A buyer's or a seller's own agent keys, in `examples/` and the site's guides: `HOLDBACK_KEY`, `HOLDBACK_ENCRYPTION_KEY`, `CROW_SIGNER_SELLING_KEY`, `CROW_SIGNER_BUYING_KEY`, `CROW_SIGNER_FLOAT_KEY`, `CROW_QUOTE_CREDENTIAL`, `HOLDBACK_QUOTE_CREDENTIALS`, `HOLDBACK_READY_CREDENTIALS`, `HOLDBACK_ALERT_SECRET`, `JOBS_API_KEY`. Each party sets its own.
 
 ## Logins outside the env file

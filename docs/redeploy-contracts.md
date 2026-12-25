@@ -47,7 +47,7 @@ The next contract version deploys here and never on Ethereum Sepolia (crow-spec 
 | 2.4 | Reads "Holdback" and `0.9`. `jq '.appliesCure, .appliesCancel'` on the record prints `true` twice |
 | 3.1, the copies | `scripts/record-copies.mjs` moves one network's record to the next and does not cover a first deployment. Add the token under `"84532"` in `packages/settlement/evm/accepted-tokens.json`: the script prints it. The agents' and the site's pins are crow-direct/crow#1149 |
 | 3.2 and 3.3 | The same commands. Three contracts are checked and sent to Sourcify; Coinbase's two are not ours to verify |
-| 4, the fork suites | The walkthrough must fork Base Sepolia. That changes `.github/workflows/walkthrough.yml`, which waits for Rafa's yes |
+| 4, the fork suites | `live-fork.test.ts` and the `walkthrough` workflow fork Base Sepolia (Rafa, 2026-12-25). They run the public scripts from a scratch copy whose pinned addresses are the new record's, because the shipped files name Ethereum Sepolia until crow-direct/crow#1149 |
 | 7, the live rounds | Rounds 13 (a delivery returned and delivered again) and 14 (a reject accepted in a short grace period) join the list |
 
 **The escrow.** `0xf96815976523E00e65Be8f34cA5e64b4f41EB19c`, with the ERC-3009 collector `0x8612dfdc421f80336cd14E8EF9cb1E765dB5ab88`. Every executable byte equals the build of our pinned commit [measured, 2026-12-16; the same code hashes on three public nodes on 2026-12-24]. The README in the pinned copy lists `0xBdEA0D1bcC5966192B070Fdf62aB4EF5b4420cff`, which is version 1.0.0: never use it.
@@ -277,16 +277,16 @@ The record, the world's name and every copy move together: each Worker names its
 
 ## Step 4. The fork suites
 
-The suites fork Sepolia into a local anvil and send nothing to the real chain. Run them one at a time; a skipped suite is a failure:
+The suites fork a test network, Base Sepolia for the first and Ethereum Sepolia for the second, into a local anvil and send nothing to the real chain. Run them one at a time; a skipped suite is a failure:
 
 ```sh
-SEPOLIA_FORK_RPC=$R pnpm -C $W exec vitest run apps/demo-cloud/src/live-fork.test.ts --silent=false
+BASE_SEPOLIA_FORK_RPC=<base-sepolia-rpc-url> pnpm -C $W exec vitest run apps/demo-cloud/src/live-fork.test.ts --silent=false
 SEPOLIA_FORK_RPC=$R pnpm -C $W exec vitest run apps/adjudicator/src/drand-fork.test.ts --silent=false
 ```
 
 If anvil exits on the public node, use `SEPOLIA_FORK_RPC=$D`.
 
-- **`live-fork.test.ts`** (`apps/demo-cloud/src/live-fork.test.ts`) runs one deal through the public world's code against the new record, then `site/walkthrough.mjs`. It prints the whole output of both, each under a heading: `examples/try.ts (exit 0):`, which ends `done commitment … Released`, and `site/walkthrough.mjs (exit 0):`, which ends `walkthrough PASS`. Then it prints the Sepolia gas of each transaction the fork mined. The `walkthrough` workflow runs this test on pull requests and pushes that touch the paths it lists, against the record in the repository; it is not part of the required `check`. This step runs it against the new record.
+- **`live-fork.test.ts`** (`apps/demo-cloud/src/live-fork.test.ts`) runs one deal through the public world's code against the new record, then `site/walkthrough.mjs`. It prints the whole output of both, each under a heading: `examples/try.ts (exit 0):`, which ends `done commitment … Released`, and `site/walkthrough.mjs (exit 0):`, which ends `walkthrough PASS`. Then it prints the Base Sepolia gas of each transaction the fork mined. The `walkthrough` workflow runs this test on pull requests and pushes that touch the paths it lists, against the record in the repository; it is not part of the required `check`. This step runs it against the new record.
 - **`drand-fork.test.ts`** escalates and decides from live drand rounds against the new rules contract and its beacon.
 
 A failure here means the build cannot settle on the new contracts: fix it on the branch and repeat from step 3.2. A fix that touches `contracts/src` voids the deployment: go back to step 0 with a new frozen commit.
