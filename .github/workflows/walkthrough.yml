@@ -9,6 +9,7 @@ on:
       - apps/demo-cloud/**
       - apps/operator/**
       - contracts/deployments/sepolia.json
+      - contracts/deployments/base-sepolia.json
       - .github/workflows/walkthrough.yml
   push:
     branches: [main]
@@ -19,6 +20,7 @@ on:
       - apps/demo-cloud/**
       - apps/operator/**
       - contracts/deployments/sepolia.json
+      - contracts/deployments/base-sepolia.json
   workflow_dispatch:
 
 permissions:
@@ -53,11 +55,11 @@ jobs:
           cache: pnpm
       - run: ci/pnpm-install.sh
       - run: pnpm build
-      - name: the walkthrough on a Sepolia fork (must not skip)
+      - name: the walkthrough on a Base Sepolia fork (must not skip)
         env:
-          SEPOLIA_FORK_RPC: https://ethereum-sepolia-rpc.publicnode.com
+          BASE_SEPOLIA_FORK_RPC: https://base-sepolia-rpc.publicnode.com
         run: |
           set -o pipefail
           pnpm vitest run apps/demo-cloud/src/live-fork.test.ts --silent=false --reporter=verbose | tee fork.log
-          if grep -Eq "[0-9]+ skipped" fork.log; then echo "the fork suite skipped a test: anvil or SEPOLIA_FORK_RPC missing" >&2; exit 1; fi
+          if grep -Eq "[0-9]+ skipped" fork.log; then echo "the fork suite skipped a test: anvil or BASE_SEPOLIA_FORK_RPC missing" >&2; exit 1; fi
           grep -q '^walkthrough PASS' fork.log || { echo "no 'walkthrough PASS' line in the output" >&2; exit 1; }
