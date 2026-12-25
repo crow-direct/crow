@@ -24,6 +24,13 @@
       "description": "Beat 5: 760 rows (8%) silently dropped; fails row_count_range."
     },
     {
+      "name": "customers.clean.missing-column.csv",
+      "bytes": 464191,
+      "rows": 9500,
+      "sha256": "sha256:d274ea06be2c219eebb59f3121f4f91cc23fa29849d05fe74acbc9f3e1951b20",
+      "description": "email_valid column missing; fails csv_columns_exact."
+    },
+    {
       "name": "customers.clean.hidden-tags.csv",
       "bytes": 512356,
       "rows": 9500,

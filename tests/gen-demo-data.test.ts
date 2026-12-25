@@ -75,6 +75,7 @@ describe('gen-demo-data', () => {
 
   it.each([
     ['customers.clean.row-drop.csv', ['rows']],
+    ['customers.clean.missing-column.csv', ['cols']],
   ])('%s fails exactly %j', (name, expected) => {
     expect(failed(file(name))).toEqual(expected);
   });
