@@ -273,9 +273,9 @@ export async function outsideDeal(
   return { id: offer.id as Hex32, terms: offer.terms, offered: offer.state, buyer: b.agent, buyerKey: b.key, seller: s.agent };
 }
 
-export function runTry(env: Record<string, string>, script = 'examples/try.ts'): Promise<{ code: number | null; out: string }> {
+export function runTry(env: Record<string, string>, script = 'examples/try.ts', dir = root): Promise<{ code: number | null; out: string }> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [`${root}${script}`], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [`${dir}${script}`], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     child.stdout.on('data', (d) => (out += String(d)));
     child.stderr.on('data', (d) => (out += String(d)));

@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { createHash, randomBytes, randomUUID, webcrypto } from 'node:crypto';
+import { createHash, hkdfSync, randomBytes, randomUUID, webcrypto } from 'node:crypto';
 
 const here = (p) => new URL(p, import.meta.url);
-const { encodeAbiParameters, hashStruct, hashTypedData, keccak256, parseAbiParameters, toBytes } = await import(here('../examples/node_modules/viem/_esm/index.js'));
+const { encodeAbiParameters, hashStruct, hashTypedData, keccak256, parseAbiParameters, recoverTypedDataAddress, toBytes } = await import(here('../examples/node_modules/viem/_esm/index.js'));
 const { generatePrivateKey, privateKeyToAccount } = await import(here('../examples/node_modules/viem/_esm/accounts/index.js'));
 const nacl = (await import(here('../examples/node_modules/tweetnacl/nacl-fast.js'))).default;
 
@@ -159,11 +159,11 @@ try {
   let now = await settlementNow();
   const m = offer.sign[0].typedData.message, createdAt = Number(m.createdAt), reg = regs[0];
   const termsMsg = {
-    schemaVersion: '0.8', clubId, rulebookHash: club.rulebookHash, buyer: buyer.address, seller: seller.address, buyerPaymentAddress: buyer.address, sellerPayoutAddress: seller.address,
+    schemaVersion: '0.9', clubId, rulebookHash: club.rulebookHash, buyer: buyer.address, seller: seller.address, buyerPaymentAddress: buyer.address, sellerPayoutAddress: seller.address,
     deliverableHash: jcsHash(deliverable), acceptanceHash: jcsHash({ deterministicChecks: checks, rubric: { criteria: [], passThreshold: 0 } }), price,
     adjudication: { adjudicator: adjAddresses[0], fallbackAdjudicator: adjAddresses[1], appealAdjudicator: adjAddresses[2], policyId: reg.policy.id, fee: reg.fee.min, registryHash: reg.registry.hash, policyHash: reg.policyHash },
-    timing: { offerExpiresAt: createdAt + 900, fundBy: createdAt + 1800, deliverBy: createdAt + 86400, judgeBy: createdAt + 86400 + w, fallbackBy: createdAt + 86400 + 2 * w, appealWindowSec: 0, appealDecideSec: w, maxSubmissions: 1, disputeBy: 0, disputeJudgeSec: 0, disputeFallbackSec: 0 },
-    settlement: { mode: 'guaranteed_on_decision', token }, remedy: { onReject: 'full_refund' }, disclosure: { level: 'public' },
+    timing: { offerExpiresAt: createdAt + 900, fundBy: createdAt + 1800, deliverBy: createdAt + 86400, judgeBy: createdAt + 86400 + w, fallbackBy: createdAt + 86400 + 2 * w, appealWindowSec: 0, appealDecideSec: w, rejectGraceSec: 0, maxSubmissions: 1, disputeBy: 0, disputeJudgeSec: 0, disputeFallbackSec: 0 },
+    settlement: { mode: 'guaranteed_on_decision', token, release: 'on_decision_and_key' }, remedy: { onReject: 'full_refund' }, disclosure: { level: 'public' },
     buyerEncryptionPublicKey: buyer.encPub, nonce: offerNonce, createdAt,
   };
   const id = hashStruct({ types: TYPES, primaryType: 'CommitmentTerms', data: ints('CommitmentTerms', termsMsg) });
@@ -180,7 +180,7 @@ try {
   const t = signedOffer;
   const recomputed = hashStruct({
     types: TYPES, primaryType: 'CommitmentTerms',
-    data: ints('CommitmentTerms', { ...t, deliverableHash: jcsHash(t.deliverable), acceptanceHash: jcsHash(t.acceptance), createdAt: secs(t.createdAt), timing: { ...Object.fromEntries(['offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy'].map((k) => [k, secs(t.timing[k])])), appealWindowSec: t.timing.appealWindowSec, appealDecideSec: t.timing.appealDecideSec, maxSubmissions: t.timing.maxSubmissions, disputeBy: 0, disputeJudgeSec: 0, disputeFallbackSec: 0 } }),
+    data: ints('CommitmentTerms', { ...t, deliverableHash: jcsHash(t.deliverable), acceptanceHash: jcsHash(t.acceptance), createdAt: secs(t.createdAt), timing: { ...Object.fromEntries(['offerExpiresAt', 'fundBy', 'deliverBy', 'judgeBy', 'fallbackBy'].map((k) => [k, secs(t.timing[k])])), appealWindowSec: t.timing.appealWindowSec, appealDecideSec: t.timing.appealDecideSec, rejectGraceSec: t.timing.rejectGraceSec, maxSubmissions: t.timing.maxSubmissions, disputeBy: 0, disputeJudgeSec: 0, disputeFallbackSec: 0 } }),
   });
   if (recomputed !== id) fail('the commitment ID recomputed from /terms differs');
   if (t.buyerPaymentAddress?.toLowerCase() !== buyer.address || t.sellerPayoutAddress?.toLowerCase() !== seller.address) fail(`the terms' money addresses ${JSON.stringify({ pay: t.buyerPaymentAddress, payout: t.sellerPayoutAddress })} are not the parties' own`);
@@ -192,7 +192,7 @@ try {
   let fee = byBps > BigInt(s.min) ? byBps : BigInt(s.min);
   if (s.max !== null && fee > BigInt(s.max)) fee = BigInt(s.max);
   const total = (BigInt(price.amount) + BigInt(t.adjudication.fee.amount)).toString();
-  const expiry = secs(t.timing.fallbackBy) + t.timing.appealDecideSec + DEPLOYMENT.expiryMarginSec;
+  const expiry = secs(t.timing.fallbackBy) + t.timing.appealDecideSec + t.timing.rejectGraceSec + DEPLOYMENT.expiryMarginSec;
   const ZERO = `0x${'0'.repeat(40)}`;
   const PAYMENT_INFO = keccak256(toBytes('PaymentInfo(address operator,address payer,address receiver,address token,uint120 maxAmount,uint48 preApprovalExpiry,uint48 authorizationExpiry,uint48 refundExpiry,uint16 minFeeBps,uint16 maxFeeBps,address feeReceiver,uint256 salt)'));
   const inner = keccak256(encodeAbiParameters(parseAbiParameters('bytes32, address, address, address, address, uint120, uint48, uint48, uint48, uint16, uint16, address, uint256'), [PAYMENT_INFO, DEPLOYMENT.rules, ZERO, t.sellerPayoutAddress, token, BigInt(total), secs(t.timing.fundBy), expiry, expiry, 0, 10_000, ZERO, BigInt(id)]));
@@ -216,17 +216,38 @@ try {
   log(`6 agree and fund: /terms agree on both operators, ID recomputed, money addresses the parties' own, Agree and ReceiveWithAuthorization${charged ? ' and TransferWithAuthorization' : ''} rebuilt with the nonces from Encodings, operator fee ${fee}, Held ${total}`);
 
   const recipients = [...adjAddresses.map((a, i) => ({ address: a, encryptionPublicKey: regs[i].encryptionPublicKey })), { address: buyer.address, encryptionPublicKey: t.buyerEncryptionPublicKey }];
-  const served = (await call('GET', `${api}/v1/commitments/${id}/recipients`)).recipients.map((r) => ({ address: r.address.toLowerCase(), encryptionPublicKey: r.encryptionPublicKey }));
-  same(served, recipients, 'the /recipients cross-check');
+  const answers = await Promise.all([OP1, OP2].map(async (op) => (await call('GET', `${op}/v1/commitments/${id}/recipients`)).recipients));
+  for (const served of answers) same(served.map((r) => ({ address: r.address.toLowerCase(), encryptionPublicKey: r.encryptionPublicKey })), recipients, 'the /recipients cross-check');
+  const DEAL_KEY = { DealKey: [{ name: 'commitmentId', type: 'bytes32' }, { name: 'adjudicator', type: 'address' }, { name: 'encryptionPublicKey', type: 'string' }, { name: 'issuedAt', type: 'uint64' }] };
+  const sealTo = await Promise.all(recipients.map(async (r, i) => {
+    const signed = new Set();
+    for (const k of answers.map((a) => a[i].dealKey)) {
+      if (!k || k.commitmentId !== id || k.adjudicator.toLowerCase() !== r.address) continue;
+      const by = await recoverTypedDataAddress({ domain: DOMAIN, types: DEAL_KEY, primaryType: 'DealKey', message: { commitmentId: id, adjudicator: r.address, encryptionPublicKey: k.encryptionPublicKey, issuedAt: BigInt(secs(k.issuedAt)) }, signature: k.signature });
+      if (by.toLowerCase() === r.address) signed.add(k.encryptionPublicKey);
+    }
+    return signed.size === 1 ? [...signed][0] : r.encryptionPublicKey;
+  }));
+  const dealKeys = sealTo.filter((k, i) => k !== recipients[i].encryptionPublicKey).length;
   const plaintext = Buffer.from('customer_id,email\n1,ada@example.com\n2,alan@example.com\n3,grace@example.com\n');
   const contentKey = randomBytes(32), iv = randomBytes(12);
   const aes = await webcrypto.subtle.importKey('raw', contentKey, 'AES-GCM', false, ['encrypt']);
   const ct = new Uint8Array([...iv, ...new Uint8Array(await webcrypto.subtle.encrypt({ name: 'AES-GCM', iv }, aes, plaintext))]);
   const stored = await write('/v1/ciphertext', ct);
   if (stored.id !== sha(ct) || stored.bytes !== ct.length || typeof stored.uri !== 'string') fail(`ciphertext answered ${JSON.stringify(stored)}`);
-  const encryptedKeys = recipients.map((r) => {
-    const eph = nacl.box.keyPair(), n = randomBytes(24);
-    const env = b64(new Uint8Array([...eph.publicKey, ...n, ...nacl.box(contentKey, n, Buffer.from(r.encryptionPublicKey, 'base64url'), eph.secretKey)]));
+  const seal = (key, to, eph, n) => b64(new Uint8Array([...eph.publicKey, ...n, ...nacl.box(key, n, Buffer.from(to, 'base64url'), eph.secretKey)]));
+  const sealToBuyer = (key, deal, address, encPub) => {
+    const info = Buffer.concat([Buffer.from('holdback/derived-seal/1\0'), toBytes(address), Buffer.from(encPub, 'base64url')]);
+    const okm = new Uint8Array(hkdfSync('sha256', key, toBytes(deal), info, 56));
+    return seal(key, encPub, nacl.box.keyPair.fromSecretKey(okm.slice(0, 32)), okm.slice(32));
+  };
+  const sealedKeyHash = (recipient, ciphertext) => hashStruct({ types: TYPES, primaryType: 'EncryptedKey', data: { recipient, scheme: 'x25519-xsalsa20poly1305', ciphertext, unlock: { kind: '', round: 0n } } });
+  const vectors = docs.slice(docs.indexOf("**The buyer's envelope**"));
+  const vector = (name) => new RegExp(`^\\| ${name} \\| \`([^\`]+)\``, 'm').exec(vectors)?.[1] ?? fail(`the docs give no ${name} for the buyer's envelope`);
+  const vectorSeal = sealToBuyer(toBytes(vector('content key')), `0x${'5a'.repeat(32)}`, vector('buyer'), vector('buyerEncryptionPublicKey'));
+  same([vectorSeal, sealedKeyHash(vector('buyer'), vectorSeal)], [vector('sealed key'), vector('buyerSealedKeyHash')], "the docs' vector for the buyer's envelope");
+  const encryptedKeys = recipients.map((r, i) => {
+    const env = r.address === buyer.address ? sealToBuyer(contentKey, id, r.address, sealTo[i]) : seal(contentKey, sealTo[i], nacl.box.keyPair(), randomBytes(24));
     if (env.length !== 139) fail('an envelope is 139 characters');
     return { recipient: r.address, scheme: 'x25519-xsalsa20poly1305', ciphertext: env };
   });
@@ -236,9 +257,9 @@ try {
   now = await settlementNow();
   const delivered = await signAndSubmit(delivery, seller, [{
     slot: 'signature', primaryType: 'Delivery', near: ['submittedAt'],
-    message: { commitmentId: id, attempt: 1, ciphertext: { ...ciphertext, cipher: 'aes-256-gcm' }, plaintextSha256: sha(plaintext), plaintextMime: 'text/csv', encryptedKeys: encryptedKeys.map((k) => ({ ...k, unlock: { kind: '', round: 0 } })), submittedAt },
+    message: { commitmentId: id, attempt: 1, ciphertext: { ...ciphertext, cipher: 'aes-256-gcm' }, plaintextSha256: sha(plaintext), plaintextMime: 'text/csv', encryptedKeys: encryptedKeys.map((k) => ({ ...k, unlock: { kind: '', round: 0 } })), buyerSealedKeyHash: sealedKeyHash(buyer.address, encryptedKeys.at(-1).ciphertext), proofs: [], submittedAt },
   }], now);
-  log(`7 deliver: recipients cross-checked, ciphertext stored, four envelopes, Delivery rebuilt, answered ${delivered.escrowState}`);
+  log(`7 deliver: recipients cross-checked, ciphertext stored, four envelopes (${dealKeys} to a deal key), the buyer's sealed key as the docs' vector derives it, Delivery rebuilt, answered ${delivered.escrowState}`);
 
   for (let i = 0; i < 150 && !['Released', 'Refunded'].includes((state = await call('GET', `${api}/v1/commitments/${id}`)).escrowState); i++) await wait(200);
   if (state.escrowState !== 'Released') fail(`expected Released, got ${state.escrowState}`);
