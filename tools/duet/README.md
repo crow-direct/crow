@@ -142,7 +142,7 @@ The record's secret list has already been applied to everything on the page.
 
 **Three ways a deal ends.** Under the player, the page shows three live test deals on Sepolia, one per ending: the work passes, the work fails, the seller goes silent (T-427). Since T-500 all three are the security review the replay shows, of the kind Crow's first pilot runs: `node tools/duet/review-deals.ts --outcome release|refund|reclaim` sells it to Crow's test buyer from a fresh seller key, delivering the demo report, the report without its first proof of concept (the proof check fails), or nothing. `endings.ts` writes the section; its deals, times, amounts and transactions are in `endings.json`, taken from each deal's public record on the live API, so a refresh is a change of that file and one publish. The seconds on the cards are computed from the record's own times. Without scripts the three cards stack; with scripts a switch shows one at a time.
 
-The early-access controls open the site's sign-up pop-up (`site/drawer.ts`) when scripts run, and fall back to that link when they do not.
+The early-access controls open the site's sign-up pop-up (`site/brand/drawer.ts`) when scripts run, and fall back to that link when they do not.
 
 ## The demo page, for engineers
 

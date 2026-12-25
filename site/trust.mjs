@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { CARDS, cardTags, CODE_URL, footerHtml } from './footer.ts';
+import { CARDS, cardTags, CODE_URL, footerHtml } from './brand/footer.ts';
 import { button, headerBar, iconLinks, kitCss, notice, sectionHead } from './brand/kit.mjs';
-import { drawerScript } from './drawer.ts';
+import { drawerScript } from './brand/drawer.ts';
 
 const here = (p) => new URL(p, import.meta.url);
 const read = (p) => readFileSync(here(p), 'utf8');
