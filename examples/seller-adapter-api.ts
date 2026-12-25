@@ -108,6 +108,14 @@ export class QuoteFailed extends Error {
   }
 }
 
+const notStarted = new WeakSet<object>();
+const noJob = <E extends Error>(e: E): E => {
+  notStarted.add(e);
+  return e;
+};
+export const startNotMade = (e: unknown): boolean => typeof e === 'object' && e !== null && notStarted.has(e);
+const NEVER_CONNECTED = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT'];
+
 export function retryAfterSec(v: string | null, nowMs: number): number | undefined {
   const t = (v ?? '').trim();
   if (/^\d{1,9}$/.test(t)) return Number(t);
@@ -514,7 +522,7 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
   const checksJobNot = jobScope === undefined && jobMatch === undefined ? 'set sellerApi.result.jobScope or sellerApi.result.jobMatch' : uncovered.length ? `sellerApi.result.jobScope must also name ${uncovered.map(short).join(', ')}, which the start sends` : startOptions ? 'the start sends options, which jobScope cannot compare' : 'set sellerApi.workspace.resultPointer with a pinned workspace';
 
   const strict = base !== undefined;
-  const send = async (p: Prepared, given: Values, extra: Record<string, string> = {}, cap: number | undefined = strict ? DELIVERY_CAP_BYTES : undefined): Promise<{ status: number; bytes: Uint8Array; retryAfter: string | null }> => {
+  const send = async (p: Prepared, given: Values, extra: Record<string, string> = {}, cap: number | undefined = strict ? DELIVERY_CAP_BYTES : undefined, went?: { out: boolean; redirected: boolean }): Promise<{ status: number; bytes: Uint8Array; retryAfter: string | null }> => {
     const v: Values = { ...given, workspace: workspace?.id };
     const url = urlFor(p.what, p.url, v, base);
     const named = ['sellerApi.quote', 'sellerApi.start', 'sellerApi.start.find', 'sellerApi.result.reportCall', 'sellerApi.result.files', ...(merge?.carries ? ['sellerApi.result.merge'] : [])];
@@ -536,15 +544,18 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
     Object.assign(headers, extra);
     if (auth) headers[auth.header] = auth.value;
     let res: Response;
+    if (went) went.out = true;
     try {
       res = await (fetcher ?? fetch)(url, { method: p.method, headers, ...(payload === undefined ? {} : { body: payload }), redirect: strict ? 'manual' : 'follow', signal: AbortSignal.timeout(30_000) });
     } catch (e) {
-      throw new QuoteFailed(`the seller API did not answer ${p.label}: ${plain((e as Error).message).slice(0, 120)}`, 'api_unreachable');
+      const failed = new QuoteFailed(`the seller API did not answer ${p.label}: ${plain((e as Error).message).slice(0, 120)}`, 'api_unreachable');
+      throw strict && NEVER_CONNECTED.includes((e as J)?.cause?.code) ? noJob(failed) : failed;
     }
     if (strict && isRedirect(res)) {
       await res.body?.cancel().catch(() => {});
       throw new QuoteFailed(`the seller API answered ${res.status} to ${p.label}, a redirect, which the adapter never follows: it could carry the credential elsewhere`, 'api_status', res.status);
     }
+    if (went) went.redirected = res.redirected;
     return { status: res.status, bytes: await body(res, p.label, cap), retryAfter: res.headers.get('retry-after') };
   };
   const answerOf = (bytes: Uint8Array): J => {
@@ -620,8 +631,15 @@ export function sellerApiClient(api: J, env: Readonly<Record<string, string | un
     },
 
     async start(v) {
-      const { status: code, bytes } = await send(start, v, { [idem.toLowerCase()]: v.commitmentId! });
-      okFor('the start', code);
+      const went = { out: false, redirected: false };
+      const { status: code, bytes } = await send(start, v, { [idem.toLowerCase()]: v.commitmentId! }, undefined, went).catch((e: Error) => {
+        throw went.out ? e : noJob(e);
+      });
+      try {
+        okFor('the start', code);
+      } catch (e) {
+        throw !went.redirected && code >= 400 && code <= 499 && code !== 408 && code !== 409 ? noJob(e as Error) : e;
+      }
       const id = pick(json(bytes, 'the start'), startRead['jobId']!);
       if (typeof id === 'string' && /^[\x21-\x7e]{1,200}$/.test(id)) return id;
       if (Number.isSafeInteger(id) && id >= 0) return String(id);
