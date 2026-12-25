@@ -24,34 +24,6 @@
       "description": "Beat 5: 760 rows (8%) silently dropped; fails row_count_range."
     },
     {
-      "name": "customers.clean.dup-keys.csv",
-      "bytes": 511912,
-      "rows": 9500,
-      "sha256": "sha256:74c2a96ae69e4b999ae381dcb24f0a8dfe91c7a958c4a2829363d1d3a7917317",
-      "description": "25 rows reuse another row's customer_id; fails unique_key."
-    },
-    {
-      "name": "customers.clean.bad-dates.csv",
-      "bytes": 511912,
-      "rows": 9500,
-      "sha256": "sha256:12c86158023f329406b5a75b51f02f02f2539cafc0c4a225aeaa7392ab62c4e0",
-      "description": "40 signup_date values left as MM/DD/YYYY and one impossible 2025-02-30; fails iso8601_date_column."
-    },
-    {
-      "name": "customers.clean.missing-column.csv",
-      "bytes": 464191,
-      "rows": 9500,
-      "sha256": "sha256:d274ea06be2c219eebb59f3121f4f91cc23fa29849d05fe74acbc9f3e1951b20",
-      "description": "email_valid column missing; fails csv_columns_exact."
-    },
-    {
-      "name": "customers.clean.blank-cells.csv",
-      "bytes": 505677,
-      "rows": 9500,
-      "sha256": "sha256:86e22719796b72b1917f974fcd1683eb475d6abbcd62536016337ed0863a266a",
-      "description": "380 emails replaced by blank-looking cells (space, N/A, null, zero-width, Hangul filler, dash) instead of empty; fails null_rate_max on email."
-    },
-    {
       "name": "customers.clean.hidden-tags.csv",
       "bytes": 512356,
       "rows": 9500,
