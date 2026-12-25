@@ -263,6 +263,20 @@ describe('files_present, round three: sealed deals', () => {
     expect(r.cured[0]!.detail.replaceAll(/file_missing|file_piece_missing/g, '')).not.toMatch(/piece|file list/);
   });
 
+  it('attack.files-sealed-return: the record of a sealed delivery returned for a missing piece says no more than the code (crow#1504)', async () => {
+    const d = await sealed(async () => null, SELLER);
+    d.s.appliesCure = true;
+    d.s.fund(d.id);
+    d.s.at('2026-11-01T09:55:00Z');
+    await d.s.deliver(d.id, JSON.stringify({ files: d.p.list }), recipients, (x) => ({ ...x, plaintextMime: 'application/json' }));
+    expect((await turn(d.a)).decided).toEqual([]);
+    d.s.at('2026-11-01T09:56:01Z');
+    expect((await turn(d.a)).decided[0]!.outcome).toBe('cure');
+    const said = JSON.stringify([...d.s.records.values()].at(-1)!.aggregate.reasons);
+    expect(said).toContain('file_piece_missing');
+    expect(said).not.toMatch(/found:|piece \d|store/);
+  });
+
   it('attack.files-sealed-accept: an accepted sealed deal publishes no count, size, store or key', async () => {
     const pieces = new Map<string, Uint8Array>();
     const d = await sealed(async (url) => pieces.get(idOf(url)) ?? null, SELLER);
