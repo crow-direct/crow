@@ -49,7 +49,7 @@ import { quicknetValue } from './drand.js';
 import { holdUntil } from './hold.js';
 import { checkPolicyBinding, KEPT_POLICIES, roleNumbers, policyHashOf, registryMarkProblem, withdrawnProblem, type KeptPolicies } from './policy.js';
 import { panelSeed, roundFor } from './randomness.js';
-import { FileLane, missIsFinal, type FetchStarts, type FilesState } from './file-lane.js';
+import { FileLane, missIsFinal, missIsReturned, type FetchStarts, type FilesState } from './file-lane.js';
 import type { AdjudicatorSettlement, DecisionTask } from './settlement-port.js';
 
 export const DEFAULT_APPEAL_LIMITS: AppealLimits = { maxAppealDecideSec: 7 * 86_400 };
@@ -592,7 +592,7 @@ export class Adjudicator {
     if (sent.ok) {
       report.decided.push({ commitmentId: task.commitment.id, role: task.role, outcome: r.value.decision.outcome });
       this.#lane?.drop(task.commitment.id);
-      this.#openFileDeals.delete(task.commitment.id);
+      if (r.value.decision.outcome !== 'cure') this.#openFileDeals.delete(task.commitment.id);
     } else report.refused.push({ commitmentId: task.commitment.id, problem: sent.error });
   }
 
@@ -1219,6 +1219,7 @@ export class Adjudicator {
       id: task.commitment.id,
       endsAt: Date.parse(task.deadline),
       notBefore: Date.parse(task.commitment.timing.deliverBy),
+      returns: !!this.#port.appliesCure && this.#settlementCures(task),
       start: () => new FilesFetch(checks, intaken.raw.reveal()),
     });
   }
@@ -1233,7 +1234,7 @@ export class Adjudicator {
     const { miss } = state;
     const fault: DeliveryFault = { code: 'file_piece_missing', detail: sealed ? 'a piece the delivery names is not there' : miss.detail };
     if (task.role === 'appeal') return err(appealPass(fault));
-    if (this.#mayCure(task)) return ok({ cure: true, fault });
+    if (this.#port.appliesCure ? this.#settlementCures(task) && missIsReturned(miss) : this.#mayCure(task)) return ok({ cure: true, fault });
     const deliverBy = Date.parse(task.commitment.timing.deliverBy);
     if (state.kind === 'missing' && missIsFinal(miss, deliverBy, Date.parse(task.deadline), task.role === 'fallback')) return ok({ cure: false, fault });
     return wait(`${miss.detail}, and this adjudicator looks again before it decides`);
@@ -1335,7 +1336,7 @@ export class Adjudicator {
           deterministic: found.deterministic ?? [],
           screen: found.screen ?? { flagged: false, signals: [] },
           panel: { policyId: pre.policy.id, policyHash: task.commitment.adjudication.policyHash, seedSource: 'commit-reveal', seedCommitment: keccak256(pre.seed), ran: false, members: [] },
-          aggregate: { decision: 'cure', weightedScore: null, reasons: [defect === 'check' ? fault.detail : ZERO_SCORE_REASON(fault.code), `defect ${defect}: returned for cure before deliverBy ${until}, not a verdict (ADR-0062)`] },
+          aggregate: { decision: 'cure', weightedScore: null, reasons: [defect === 'check' ? fault.detail : ZERO_SCORE_REASON(fault.code), ...(defect === 'file_missing' && !hidesBodies(task.commitment) ? [`found: ${fault.detail}`.slice(0, 200)] : []), `defect ${defect}: returned for cure before deliverBy ${until}, not a verdict (ADR-0062)`] },
         });
         await this.#port.publishRecord(record);
       } catch (e) {
