@@ -238,7 +238,7 @@ Each operator Worker has a variable `SETTLEMENT`, `sim`, `sepolia` or `base-sepo
 
 ### The Base Sepolia world (crow-spec ADR-0070)
 
-**State, 2026-12-16: built, not deployed.** No record names Base Sepolia yet, so a Worker with `SETTLEMENT=base-sepolia` answers 500 to every request and opens no world.
+**State, 2026-12-24: the contracts are deployed; no operator serves them.** Rafa ran the deploy from commit `e91bc830`, and `contracts/deployments/base-sepolia.json` is the record. No Worker is set to `SETTLEMENT=base-sepolia`. One built without that record answers 500 to every request and opens no world.
 
 - **Its own world.** `base-sepolia` reads its own record, `contracts/deployments/base-sepolia.json`, and opens a world named by that record's rules address. It shares no storage with the Ethereum Sepolia world.
 - **Its own secrets,** on the Worker that holds the world:

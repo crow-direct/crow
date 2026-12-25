@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer, type AddressInfo } from 'node:net';
@@ -101,10 +101,12 @@ describe.skipIf(!ready)(`the next contract version on a local fork of Base Sepol
     expect(record).toMatchObject({ chainId: 84532, escrow: '0xf96815976523E00e65Be8f34cA5e64b4f41EB19c', appliesCure: true, appliesCancel: true, beaconMarginSec: 29, expiryMarginSec: 86400, existing: { AuthCaptureEscrow: { version: '1.1.0' } } });
     expect(Object.keys(record.contracts).sort()).toEqual(['DrandQuicknetBeacon', 'HoldbackRules']);
     const table = join(dir, 'tokens.json');
-    copyFileSync(join(root, 'packages/settlement/evm/accepted-tokens.json'), table);
+    const others = JSON.parse(readFileSync(join(root, 'packages/settlement/evm/accepted-tokens.json'), 'utf8')) as J;
+    delete others['84532'];
+    writeFileSync(table, JSON.stringify(others));
     const unlisted = await run('bash', [SCRIPT, '--check', rpc], { ...env, ACCEPTED_TOKENS: table });
     expect(unlisted.out).toContain('has no entry for Base Sepolia');
-    writeFileSync(table, JSON.stringify({ ...JSON.parse(readFileSync(table, 'utf8')), 84532: { address: record.token.address, symbol: 'tUSDC', decimals: 6 } }));
+    writeFileSync(table, JSON.stringify({ ...others, 84532: { address: record.token.address, symbol: 'tUSDC', decimals: 6 } }));
     const check = await run('bash', [SCRIPT, '--verify', rpc], { ...env, ACCEPTED_TOKENS: table, VERIFY_DRY_RUN: '1' });
     expect(check.code, check.out).toBe(0);
     expect(check.out).toContain('all 3 are exact');
