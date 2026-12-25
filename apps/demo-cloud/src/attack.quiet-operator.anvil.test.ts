@@ -108,7 +108,7 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
     w.clock.ahead += seconds * 1000;
     await anvil.rpc('evm_increaseTime', [seconds]);
   }
-  async function drive(w: W, id: Hex, seconds: number, ends: readonly string[] = []) {
+  async function drive(w: W, id: Hex, seconds: number, ends: readonly string[] = [], before?: (idleSec: number) => Promise<void>) {
     let at = 0;
     while (at < seconds && !ends.includes((await w.evm.stage(id)).stage)) {
       const next = w.world.nextPass();
@@ -116,6 +116,7 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
       const wait = Math.max(0, Math.ceil((next - (Date.now() + w.clock.ahead)) / 1000));
       if (wait > 0) await move(w, wait);
       await sleep(450);
+      await before?.(wait);
       await w.world.work();
       at += wait;
     }
@@ -206,21 +207,58 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
 
   const relayerOf = async (w: W) => ((await (await w.world.fetch(new Request('http://relayer.test/.well-known/holdback.json'), { node: 0, origin: 'http://relayer.test', client: 'relayer-test' })).json()) as J).demo.relayer;
 
-  it('lost.35-minutes (crow#1329): every resend fails for 35 minutes with hours left to deliver; discovery names the deal after 5 minutes, and the deal is still paid', async () => {
-    const { w, id } = await lost(undefined, { deliverWithinSec: 9_000, judgeWithinSec: 1_800, fallbackWithinSec: 600 });
-    const cure = await replaced(w.chain, { simulate: async () => { throw silent(); } });
-    await drive(w, id, 150);
+  async function rebuild(w: W, fault: (w: W) => void) {
+    w.chain = new LiveChain({ deployment: w.deployment, rpcUrls: [shim.url], relayerKey: RELAYER, blockMs: 200, pollMs: 100, mintBatchMs: 100 });
+    w.world = await PublicWorld.open({ storage: w.storage, env: ENV, live: { chain: w.chain, beacon: 'sim' }, minWindowSec: 5, faucetPerClient: 100, now: () => Date.now() + w.clock.ahead, onError: (e) => w.errors.push(e.message) });
+    w.evm = w.world.chain as EvmSettlement;
+    fault(w);
+  }
+  const manyHours = { deliverWithinSec: 9_000, judgeWithinSec: 1_800, fallbackWithinSec: 600 };
+
+  it('lost.35-minutes (crow#1329): every resend fails for 35 minutes with hours left to deliver, and the World is rebuilt from storage after each 10 s without a pass, as on Cloudflare; discovery names the deal from 5 minutes on, and the deal is still paid', async () => {
+    const { w, id } = await lost(undefined, manyHours);
+    let down = true;
+    let rebuilt = 0;
+    const cut = ({ chain }: W) => {
+      const honest = chain.simulate.bind(chain);
+      Object.assign(chain, { simulate: async (a: Parameters<typeof honest>[0]) => { if (down) throw silent(); return honest(a); } });
+    };
+    cut(w);
+    const idle = async (sec: number) => { if (sec >= 10) { rebuilt++; await rebuild(w, cut); } };
+    const run = (seconds: number, ends: readonly string[] = []) => drive(w, id, seconds, ends, idle);
+    const named = [{ commitmentId: id, since: expect.stringMatching(/Z$/), error: 'the node gives no usable answer' }];
+    await run(150);
     expect((await relayerOf(w)).failing).toBeUndefined();
-    await drive(w, id, 200);
-    expect((await relayerOf(w)).failing).toEqual([{ commitmentId: id, since: expect.stringMatching(/Z$/), error: 'the node gives no usable answer' }]);
+    await run(200);
+    expect((await relayerOf(w)).failing).toEqual(named);
     await move(w, 1_500);
-    expect(await drive(w, id, 270), w.errors.join('\n')).toMatchObject({ stage: 'Held', shown: 'Held', setBack: true });
-    expect((await relayerOf(w)).failing).toHaveLength(1);
-    await cure();
-    expect(await drive(w, id, 900, ['Released', 'Refunded']), w.errors.join('\n')).toMatchObject({ stage: 'Released' });
+    await idle(1_500);
+    expect((await relayerOf(w)).failing).toEqual(named);
+    expect(await run(270), w.errors.join('\n')).toMatchObject({ stage: 'Held', shown: 'Held', setBack: true });
+    await idle(60);
+    expect((await relayerOf(w)).failing).toEqual(named);
+    expect(rebuilt).toBeGreaterThan(5);
+    down = false;
+    expect(await run(900, ['Released', 'Refunded']), w.errors.join('\n')).toMatchObject({ stage: 'Released' });
     expect(w.errors.join('\n')).toMatch(/this operator sent the same signed delivery again: 0x/);
-    await drive(w, id, 10);
+    await run(10);
     expect((await relayerOf(w)).failing).toBeUndefined();
+  }, 300_000);
+
+  it('lost.refused-later (crow#1329): the node is silent for 3 minutes, then the contract refuses; the refusals count although the World is rebuilt before every pass, and the record goes back', async () => {
+    const { w, id } = await lost(undefined, manyHours);
+    const refusal = Object.assign(new Error('execution reverted: WrongStage'), { code: 3, data: encodeErrorResult({ abi: w.chain.abis.rules, errorName: 'WrongStage', args: [0] }) });
+    let answer: Error = silent();
+    const fault = (x: W) => {
+      Object.assign(x.chain, { simulate: async () => { throw answer; } });
+      Object.assign(x.evm, { refusedFree: async () => undefined });
+    };
+    fault(w);
+    const run = () => drive(w, id, 60, [], () => rebuild(w, fault));
+    expect(await run(), w.errors.join('\n')).toMatchObject({ setBack: false });
+    await move(w, 120);
+    answer = refusal;
+    expect(await run(), w.errors.join('\n')).toMatchObject({ stage: 'Held', setBack: true });
   }, 300_000);
 
   it('attack.round7.one-stale: after a minute without an answer, one pass in which a node still on the old blocks answers WrongStage sets nothing back', async () => {
@@ -397,7 +435,6 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
       await move(w, 61);
       expect(await passMs()).toBeLessThan(8_000);
       expect(await used()).toBe(before);
-      expect((await relayerOf(w)).lowLanes).toEqual(lanes.map(lc));
       await end();
       const filled = async () => (await Promise.all(lanes.map((a) => anvil.publicClient.getBalance({ address: a })))).every((b) => b > 10n ** 17n);
       for (let i = 0; i < 60 && !(await filled()); i++) await sleep(500);
@@ -405,7 +442,6 @@ describe.skipIf(!ready)(`attack.round4: an operator with nothing else to do, on 
       const relayer = w.chain as unknown as { fills: Map<string, unknown> };
       for (let i = 0; i < 100 && relayer.fills.size > 0; i++) await sleep(100);
       expect(relayer.fills.size).toBe(0);
-      expect((await relayerOf(w)).lowLanes).toBeUndefined();
       await move(w, 61);
       w.errors.length = 0;
       await w.world.work();

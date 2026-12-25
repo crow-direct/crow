@@ -82,7 +82,7 @@ describe.skipIf(!ready)(`a delivery the chain took back is sent until deliverBy 
   };
   beforeAll(async () => { forwarder = (await send(undefined, '0x601c8060095f395ff35f5f601436038060145f375f5f5f3560601c5af1601a575f5ffd5b00')).contractAddress! as Address; }, 60_000);
 
-  it('a delivery sent through another contract and lost is sent by the operator itself, and the log line says so', async () => {
+  it('a delivery sent through another contract and lost is sent by the operator itself once the record went back to Held', async () => {
     const { s, sync, deal, snap } = await heldDeal('wallet');
     const sub = await deal.deliver();
     const foreign = await throughAnother((await must(s, sub))!);
@@ -95,28 +95,50 @@ describe.skipIf(!ready)(`a delivery the chain took back is sent until deliverBy 
     await revert(again);
     await sync.pass();
     expect(sync.missing(0)).toEqual([deal.id]);
-    expect(await s.resend(deal.id)).toEqual([expect.stringMatching(/the signed delivery, which first went through another contract/)]);
+    expect(await s.resend(deal.id)).toEqual([]);
+    await minute(sync);
+    expect(s.escrowState(deal.id)!.kind).toBe('Held');
+    expect(await s.redeliver(deal.id)).toMatch(/^0x/);
     await sleep(400);
     await sync.pass();
     expect([(await s.stage(deal.id)).stage, s.escrowState(deal.id)!.kind, sync.suspected()]).toEqual(['Delivered', 'Delivered', 0]);
   }, 60_000);
 
-  it('a decision sent through another contract and lost cannot be sent again, and the error says so', async () => {
-    const { s, sync, deal } = await heldDeal('wallet-decision');
+  it.each([
+    ['the seller cancels', 'Refunded', (d: EvmDeal) => d.cancel()],
+    ['both sides settle', 'Settled', (d: EvmDeal) => d.mutual(0n, false)],
+  ] as const)('a delivery is lost, then %s and the chain takes that back too: the old delivery is not sent', async (_, kind, leave) => {
+    const { s, sync, deal, snap } = await heldDeal(`moved-on-${kind}`);
     await must(s, await deal.deliver());
-    const snap = await anvil.rpc<Hex>('evm_snapshot', []);
-    const foreign = await throughAnother((await must(s, await deal.decide('primary', 'accept')))!);
     await revert(snap);
     const again = await anvil.rpc<Hex>('evm_snapshot', []);
-    await foreign();
+    await sync.pass();
+    await minute(sync);
+    expect(s.owedDeliveries()).toHaveLength(1);
+    deal.delivery = null;
+    await must(s, await leave(deal));
+    expect(s.escrowState(deal.id)!.kind).toBe(kind);
     await sleep(400);
     await sync.pass();
     await revert(again);
     await sync.pass();
-    await expect(s.resend(deal.id)).rejects.toThrow(/sent through another contract .* cannot send it again/);
+    await minute(sync);
+    expect([s.escrowState(deal.id)!.kind, s.owedDeliveries(), await s.redeliver(deal.id)]).toEqual(['Held', [], null]);
   }, 60_000);
 
-  it('after the record went back to Held, the same signed delivery is sent again until it lands, also after a restart', async () => {
+  it('a delivery and the settlement after it are lost together: the delivery is not sent', async () => {
+    const { s, sync, deal, snap } = await heldDeal('settled-after');
+    await must(s, await deal.deliver());
+    await must(s, await deal.mutual(0n, false));
+    await sleep(400);
+    await sync.pass();
+    await revert(snap);
+    await sync.pass();
+    await minute(sync);
+    expect([s.escrowState(deal.id)!.kind, s.owedDeliveries()]).toEqual(['Held', []]);
+  }, 60_000);
+
+  it('after the record went back to Held, the operator owes the same signed delivery until deliverBy; it is sent after a restart, and owed no more once it landed', async () => {
     const { s, sync, deal, snap } = await heldDeal('set-back');
     const sub = await deal.deliver();
     await must(s, sub);
@@ -124,6 +146,10 @@ describe.skipIf(!ready)(`a delivery the chain took back is sent until deliverBy 
     await sync.pass();
     await minute(sync);
     expect([s.escrowState(deal.id)!.kind, s.owedDeliveries().map((x) => x.id)]).toEqual(['Held', [deal.id]]);
+    const now = skew;
+    skew += Date.parse(deal.terms.timing.deliverBy) - wall();
+    expect([s.owedDeliveries(), await s.redeliver(deal.id)]).toEqual([[], null]);
+    skew = now;
     const disk = new Disk();
     disk.save(s);
     const b = await disk.open();
@@ -153,23 +179,5 @@ describe.skipIf(!ready)(`a delivery the chain took back is sent until deliverBy 
     await sleep(400);
     await bs.pass();
     expect([b.escrowState(deal.id)!.kind, bs.suspected()]).toEqual(['Held', 0]);
-  }, 60_000);
-
-  it('a restart after the half hour has passed still leaves one pass to send the step before the record goes back', async () => {
-    const { s, sync, deal, snap } = await heldDeal('half-hour');
-    await must(s, await deal.deliver());
-    await revert(snap);
-    await sync.pass();
-    skew += 1_900_000;
-    const disk = new Disk();
-    disk.save(s);
-    const b = await disk.open();
-    await past(await headNow());
-    const bs = new ChainSync(b, sync.cursor, () => false);
-    await bs.pass();
-    expect([b.escrowState(deal.id)!.kind, bs.missing(1_800_000)]).toEqual(['Delivered', [deal.id]]);
-    await sleep(400);
-    await bs.pass();
-    expect(b.escrowState(deal.id)!.kind).toBe('Held');
   }, 60_000);
 });

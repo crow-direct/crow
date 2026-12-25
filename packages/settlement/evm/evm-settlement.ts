@@ -142,8 +142,8 @@ export interface Book {
   steps?: ChainStep[];
   kept?: { deliveries: Delivery[]; decisions: Decision[] };
   takenBack?: { at: Timestamp; stage: string };
-  doubt?: number;
-  owed?: { delivery: Hex32; since: number; reverts?: number; sent?: SentTx };
+  doubt?: { since: number; refused?: number; error?: string | undefined };
+  owed?: { delivery: Hex32; since: number; tried?: number; error?: string | undefined; reverts?: number; sent?: SentTx };
 }
 
 export interface ChainStep extends FoundStep {
@@ -636,7 +636,7 @@ export class EvmSettlement implements Settlement {
         for (const e of r.result.events) legacy(e);
         for (const e of this.idempotency.get(key)?.result.events ?? []) legacy(e);
       }
-      if (book.base || book.steps || book.kept || book.takenBack || book.owed || book.doubt !== undefined) {
+      if (book.base || book.steps || book.kept || book.takenBack || book.owed || book.doubt) {
         for (const k of ['base', 'steps', 'kept', 'takenBack', 'owed', 'doubt'] as const) delete book[k];
         this.dirty.add(id);
       }
@@ -1792,7 +1792,9 @@ export class EvmSettlement implements Settlement {
     const old = book.steps ?? [];
     const { carried } = book;
     const was = book.behind?.stage ?? book.state.kind;
-    const landed = was === 'Held' ? undefined : book.delivery;
+    const ended = was === 'Settled' || (book.state.kind === 'Refunded' && book.state.via.kind === 'cancel');
+    const landed = was === 'Held' || ended ? undefined : book.delivery;
+    if (was !== 'Held') delete book.owed;
     for (const d of [book.delivery, carried, postedOf(book)]) this.keep(book, d);
     for (const x of old) this.unsee(id, x.tx, book);
     book.steps = [];
@@ -1818,8 +1820,8 @@ export class EvmSettlement implements Settlement {
     if (carried && book.state.kind === 'Held') book.carried = carried;
     if (landed && stage === 'Held' && book.state.kind === 'Held') {
       const call = lc(this.deliverData(book, landed));
-      const { reverts, sent } = old.findLast((x) => lc(x.data).startsWith(call) || !this.repeats(x.to)) ?? {};
-      book.owed = { delivery: deliveryHash(landed), since: book.doubt ?? this.nowMs(), ...(reverts ? { reverts } : {}), ...(sent ? { sent } : {}) };
+      const { reverts, sent } = old.findLast((x) => lc(x.data).startsWith(call)) ?? {};
+      book.owed = { delivery: deliveryHash(landed), since: this.nowMs(), ...book.doubt && { since: book.doubt.since, error: book.doubt.error }, ...(reverts ? { reverts } : {}), ...(sent ? { sent } : {}) };
     }
     const now = book.steps as ChainStep[];
     for (const y of now) {
@@ -1881,31 +1883,26 @@ export class EvmSettlement implements Settlement {
       const book = this.books.get(id);
       const sent: string[] = [];
       let refused: ContractRefused | undefined;
+      const ours = [this.world.deployment.rules, this.world.deployment.multicall].map(lc);
       for (const step of book?.steps ?? []) {
-        if (await this.landedNow(step.again ?? step.tx)) continue;
+        if (!step.to || !ours.includes(lc(step.to)) || (await this.landedNow(step.again ?? step.tx))) continue;
         const late = await this.receiptOfAny(step.sent?.hashes ?? []);
         if (late) {
           this.resent(id, step, late.transactionHash, late.status);
           sent.push(late.transactionHash);
           continue;
         }
-        const ours = this.repeats(step.to);
-        const tx = ours ? { to: step.to!, data: step.data } : await this.lostDelivery(id, book!);
-        if (!tx) {
-          refused = new ContractRefused(`it was sent through another contract (${step.to ?? 'a new one'}), so this operator cannot send it again`);
-          continue;
-        }
         if ((step.reverts ?? 0) >= RESEND_REVERTS_MAX) {
           refused = new ContractRefused(`it landed and reverted ${RESEND_REVERTS_MAX} times, so it is not sent again`);
           continue;
         }
-        const mined = await this.sendAgain(id, tx, step).catch((e: unknown) => {
+        const mined = await this.sendAgain(id, { to: step.to, data: step.data }, step).catch((e: unknown) => {
           if (!(e instanceof ContractRefused)) throw e;
           refused = e;
         });
         if (!mined) continue;
         this.resent(id, step, mined.hash, mined.status);
-        sent.push(ours ? mined.hash : `${mined.hash} (the signed delivery, which first went through another contract, ${step.to ?? 'a new one'})`);
+        sent.push(mined.hash);
       }
       if (!sent.length && refused) throw refused;
       this.balanceCache.clear();
@@ -1930,37 +1927,27 @@ export class EvmSettlement implements Settlement {
     });
   }
 
-  private async lostDelivery(id: Hex32, book: Book, d = book.delivery): Promise<{ to: Address; data: Hex } | undefined> {
-    if (!d || isPruned(book.state.terms as AnyCommitmentTerms | PrunedCommitmentTerms) || (await this.stage(id)).stage !== 'Held') return undefined;
-    return { to: this.world.deployment.rules, data: this.deliverData(book, d) };
-  }
-
   private deliverData(book: Book, d: Delivery): Hex {
     return encodeFunctionData({ abi: this.world.abis.rules, functionName: 'deliver', args: [termsView(book.state.terms), deliveryView(d), d.signature] });
   }
 
-  private repeats(to: Address | null): boolean {
-    return !!to && [this.world.deployment.rules, this.world.deployment.multicall].map(lc).includes(lc(to));
+  private owes(b: Book): boolean {
+    return !!b.owed && b.state.kind === 'Held' && this.nowMs() < Date.parse(b.state.terms.timing.deliverBy);
   }
 
-  owedDeliveries(): Array<{ id: Hex32; since: number; by: number }> {
-    const now = this.nowMs();
-    return [...this.books].flatMap(([id, b]) => {
-      const by = b.owed && b.state.kind === 'Held' ? Date.parse(b.state.terms.timing.deliverBy) : 0;
-      return now < by ? [{ id, since: b.owed!.since, by }] : [];
-    });
+  owedDeliveries(): Array<{ id: Hex32; tried: number }> {
+    return [...this.books].flatMap(([id, b]) => (this.owes(b) && (b.owed!.reverts ?? 0) < RESEND_REVERTS_MAX ? [{ id, tried: b.owed!.tried ?? 0 }] : []));
   }
 
   redeliver(id: Hex32): Promise<Hex | null> {
     return this.enqueue(id, async () => {
       const book = this.books.get(id);
       const owed = book?.owed;
-      if (!book || !owed || book.state.kind !== 'Held') return null;
+      const d = owed && this.owes(book) ? this.copies(book).find((x) => lc(deliveryHash(x)) === lc(owed.delivery)) : undefined;
+      if (!book || !owed || !d) return null;
       const late = await this.receiptOfAny(owed.sent?.hashes ?? []);
-      const tx = late ? undefined : await this.lostDelivery(id, book, this.copies(book).find((x) => lc(deliveryHash(x)) === lc(owed.delivery)));
-      if (!late && !tx) return null;
-      if ((owed.reverts ?? 0) >= RESEND_REVERTS_MAX) throw new ContractRefused(`it landed and reverted ${RESEND_REVERTS_MAX} times, so it is not sent again`);
-      const { hash, status } = late ? { hash: late.transactionHash, status: late.status } : await this.sendAgain(id, tx!, owed);
+      if (!late && (await this.stage(id)).stage !== 'Held') return null;
+      const { hash, status } = late ? { hash: late.transactionHash, status: late.status } : await this.sendAgain(id, { to: this.world.deployment.rules, data: this.deliverData(book, d) }, owed);
       delete owed.sent;
       if (status !== 'success') owed.reverts = (owed.reverts ?? 0) + 1;
       this.dirty.add(id);
@@ -1971,15 +1958,33 @@ export class EvmSettlement implements Settlement {
   }
 
   doubts(): Map<Hex32, number> {
-    return new Map([...this.books].flatMap(([id, b]) => (b.doubt === undefined ? [] : [[id, b.doubt] as const])));
+    return new Map([...this.books].flatMap(([id, b]) => (b.doubt ? [[id, b.doubt.since] as const] : [])));
   }
 
   setDoubt(id: Hex32, since?: number): void {
     const book = this.books.get(id);
-    if (!book || book.doubt === since) return;
+    if (!book || book.doubt?.since === since) return;
     if (since === undefined) delete book.doubt;
-    else book.doubt = since;
+    else book.doubt = { since };
     this.dirty.add(id);
+  }
+
+  refusals(id: Hex32): number {
+    return this.books.get(id)?.doubt?.refused ?? 0;
+  }
+
+  note(id: Hex32, on: 'doubt' | 'owed', said: { refused?: number; tried?: number; error: string | undefined }): void {
+    const kept = this.books.get(id)?.[on];
+    if (!kept) return;
+    Object.assign(kept, said);
+    this.dirty.add(id);
+  }
+
+  failing(): Array<{ id: Hex32; since: number; error: string }> {
+    return [...this.books].flatMap(([id, b]) => {
+      const f = b.doubt ?? (this.owes(b) ? b.owed : undefined);
+      return f?.error ? [{ id, since: f.since, error: f.error }] : [];
+    });
   }
 
   private resent(id: Hex32, step: ChainStep, hash: Hex, status: 'success' | 'reverted'): void {

@@ -236,7 +236,6 @@ export class LiveChain implements EvmChain {
   readonly beaconMarginSec: number;
   readonly appliesCure: boolean;
   readonly appliesCancel: boolean;
-  private readonly low = new Set<Address>();
   private laneGas: { floor: bigint; topUp: bigint } | undefined;
   readonly lanes: readonly PrivateKeyAccount[];
   private readonly keys: readonly Hex[];
@@ -562,11 +561,7 @@ export class LiveChain implements EvmChain {
     const started: Array<{ lane: Address; filled: Promise<Mined> }> = [];
     for (const { address: lane } of this.lanes.slice(1)) {
       const filling = this.fills.has(lc(lane));
-      if ((await this.ethBalance(lane)) >= floor) {
-        this.low.delete(lane);
-        continue;
-      }
-      this.low.add(lane);
+      if ((await this.ethBalance(lane)) >= floor) continue;
       if (filling || this.fills.has(lc(lane))) late.push(lane);
       else started.push({ lane, filled: this.fill(lane, topUp) });
     }
@@ -584,12 +579,7 @@ export class LiveChain implements EvmChain {
     this.fills.set(key, filled);
     const end = () => void this.fills.delete(key);
     filled.then(end, end);
-    filled.then((m) => void (m.status === 'success' && this.low.delete(lane)), () => undefined);
     return filled;
-  }
-
-  lowLanes(): Address[] {
-    return [...this.low];
   }
 
   keepLanes(floor: bigint, topUp: bigint): void {

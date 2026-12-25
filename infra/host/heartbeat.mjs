@@ -89,8 +89,8 @@ export function gasStep(state, balances, addresses) {
     if (b === undefined) continue;
     const below = BigInt(b) < BigInt(a.floorWei);
     const who = `${a.name} ${shortAddress(a.address)}`;
-    if (below && !low[a.address]) posts.push(`low gas: ${who} holds ${eth(b)} on Sepolia, below its floor of ${eth(a.floorWei)}. Refill it.`);
-    else if (!below && low[a.address]) posts.push(`gas back: ${who} holds ${eth(b)} on Sepolia, above its floor of ${eth(a.floorWei)}.`);
+    if (below && !low[a.address]) posts.push(`low gas: ${who} holds ${eth(b)}, below its floor of ${eth(a.floorWei)}. Refill it.`);
+    else if (!below && low[a.address]) posts.push(`gas back: ${who} holds ${eth(b)}, above its floor of ${eth(a.floorWei)}.`);
     if (below !== Boolean(low[a.address])) keys.push(a.address);
     if (below) low[a.address] = true;
     else delete low[a.address];
@@ -148,13 +148,11 @@ export async function readNode(url, send = fetch) {
     const setAside = Array.isArray(d.demo?.judges?.setAside) ? d.demo.judges.setAside : [];
     const aside = Math.min(setAside.length, 99);
     const asideDeals = setAside.map((x) => x?.commitmentId).filter((id) => /^0x[0-9a-fA-F]{64}$/.test(String(id))).slice(0, LOST_SHOWN).map((id) => id.toLowerCase());
-    const relayer = d.demo?.relayer;
-    const lowLanes = (Array.isArray(relayer?.lowLanes) ? relayer.lowLanes : []).filter((a) => ADDRESS.test(String(a))).slice(0, FAILING_READ).map((a) => a.toLowerCase());
-    const failing = (Array.isArray(relayer?.failing) ? relayer.failing : [])
+    const failing = (Array.isArray(d.demo?.relayer?.failing) ? d.demo.relayer.failing : [])
       .filter((x) => /^0x[0-9a-fA-F]{64}$/.test(String(x?.commitmentId)) && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{3})?Z$/.test(String(x.since)))
       .slice(0, FAILING_READ)
       .map((x) => ({ deal: x.commitmentId.toLowerCase(), since: x.since, error: /^[A-Za-z ,]{1,80}$/.test(String(x.error)) ? x.error : 'not named' }));
-    return { host, ...(lowLanes.length ? { lowLanes } : {}), ...(failing.length ? { failing } : {}), build: /^[0-9a-f]{40}$/.test(String(commit)) ? commit : null, contract: `${verifyingContract.toLowerCase()} on chain ${chainId}, domain version ${version}`, alerts, lost, ...(aside ? { aside, asideDeals } : {}) };
+    return { host, ...(failing.length ? { failing } : {}), build: /^[0-9a-f]{40}$/.test(String(commit)) ? commit : null, contract: `${verifyingContract.toLowerCase()} on chain ${chainId}, domain version ${version}`, alerts, lost, ...(aside ? { aside, asideDeals } : {}) };
   } catch (e) {
     if (e?.name === 'TimeoutError') return { host, why: `no answer in ${DISCOVERY_TIMEOUT_MS / 1000} s` };
     if (e instanceof TooLong) return { host, why: e.message };
@@ -194,18 +192,12 @@ export function serviceStep(state, reads, cfg, now) {
 
   const answered = reads.filter((r) => !r.why);
   const failing = new Map(answered.flatMap((r) => (r.failing ?? []).map((x) => [`resend:${x.deal}`, x])));
-  if (answered.length) {
-    see('lanes', answered.some((r) => r.lowLanes?.length), [...new Set(answered.flatMap((r) => r.lowLanes ?? []))]);
-    for (const key of new Set([...failing.keys(), ...Object.keys(incidents).filter((k) => k.startsWith('resend:'))])) see(key, failing.has(key), failing.get(key) ?? incidents[key]?.facts);
-  }
+  if (answered.length) for (const key of new Set([...failing.keys(), ...Object.keys(incidents).filter((k) => k.startsWith('resend:'))])) see(key, failing.has(key), failing.get(key) ?? incidents[key]?.facts);
 
   const posts = [];
-  const ln = incidents.lanes;
-  if (ln && !ln.told && ln.bad >= cfg.failChecks) posts.push({ keys: ['lanes'], over: false, text: `High · ${ln.facts.length} relayer lane${ln.facts.length === 1 ? '' : 's'} of the live service stay${ln.facts.length === 1 ? 's' : ''} below the gas floor since ${utc(ln.since)}.\n${ln.facts.map((a) => `• ${a}`).join('\n')}\nThe funding lane should have filled ${ln.facts.length === 1 ? 'it' : 'them'}: check that it holds enough ETH. Until then a deal's transaction can fail. Next: docs/operations.md, "A lane or a resend that keeps failing".` });
-  if (ln?.told && ln.good >= cfg.backChecks) posts.push({ keys: ['lanes'], over: true, at: now, text: `Info · every relayer lane of the live service is above its gas floor again since ${utc(ln.goodSince)}.` });
   const resends = Object.entries(incidents).filter(([k]) => k.startsWith('resend:'));
   const newly = resends.filter(([, i]) => !i.told && i.bad >= 1);
-  if (newly.length) posts.push({ keys: newly.map(([k]) => k), over: false, text: `High · the chain took back a step of ${newly.length === 1 ? 'a deal' : `${newly.length} deals`}, and sending it again keeps failing.\n${newly.map(([, i]) => `• deal ${i.facts.deal}, since ${utc(Date.parse(i.facts.since))}: ${i.facts.error}`).join('\n')}\nA delivery that is due can miss its deadline. Next: docs/operations.md, "A lane or a resend that keeps failing".` });
+  if (newly.length) posts.push({ keys: newly.map(([k]) => k), over: false, text: `High · the chain took back a step of ${newly.length === 1 ? 'a deal' : `${newly.length} deals`}, and sending it again keeps failing.\n${newly.map(([, i]) => `• deal ${i.facts.deal}, since ${utc(Date.parse(i.facts.since))}: ${i.facts.error}`).join('\n')}\nA delivery that is due can miss its deadline. Next: docs/operations.md, "A resend that keeps failing".` });
   const settled = resends.filter(([, i]) => i.told && i.good >= cfg.backChecks);
   if (settled.length) posts.push({ keys: settled.map(([k]) => k), over: true, at: now, text: `Info · no resend is failing any more for ${settled.map(([, i]) => `deal ${i.facts.deal}`).join(', ')}. The step is on the chain again, or its time has passed.` });
   const sa = incidents.aside;
