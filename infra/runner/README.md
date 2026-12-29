@@ -26,7 +26,7 @@ The runner puts Crow's Slack app and the procurement runner on a small server, s
 
 | File | What it does |
 | --- | --- |
-| `deploy.sh` | Runs on the Mac. Uploads the Slack app (`apps/slack-app` at the chosen commit), the vault client's ABIs, the rewritten Slack config and, with `--agent`, `agent.json` and `rules.json`, and with `--staged`, every `*.json` in a staged rules folder; then runs `install.sh` from holdback at the chosen commit. It never sends a key file |
+| `deploy.sh` | Runs on the Mac. Uploads the Slack app (`apps/slack-app` at the chosen commit). It uploads a private file only when an option names it: `--config` the rewritten Slack config, `--vault-client` the vault client's ABIs, `--agent` `agent.json` and `rules.json`, and `--staged` every `*.json` in a staged rules folder. The server keeps its own copy of the rest, and the script stops before it changes anything when the server has no copy. Then it runs `install.sh` from holdback at the chosen commit. It never sends a key file |
 | `install.sh` | Runs on the server as root, on the base (`infra/host/base.sh`). Running it again with the same inputs changes nothing |
 | `server-config.mjs` | Rewrites the Mac's Slack config for the server (the server's runner and folder; vault changes on through `owner.sh` only when the config's owner section says `"server": "passkey"`; the seller half on only when its section names a seller tool's https address in `api`, with the credential from `CROW_SELLER_TOOL_CREDENTIAL`), `agent.json` (the server's vault client folder), and writes the server's `owner.json` from `agent.json` |
 | `procure.sh` | The one way into the runner. It takes only the job commands on `/srv/crow/agent` (`run`, `rehearse`, `tasks`, `approve`, `show`, `refund`, `check`, `notices`) and `resume`, each in a fixed argument shape, and gives the runner its model keys from `/run/crow/runner/runner.env` through `node --env-file` |
@@ -79,15 +79,15 @@ Follow it top to bottom; no session is needed. Each step ends with a check, so y
 - [ ] Make the three documents from the Mac's agent folder, one command each. `op whoami` first shows that the Mac's `op` is signed in to your account. The values never appear on screen:
 
 ```bash
-op document create ~/crow-procure/agent/agent-key.json --vault crow-runner --title runner-agent-key
+op document create ~/escrow/local-only/agent/agent-key.json --vault crow-runner --title runner-agent-key
 ```
 
 ```bash
-op document create ~/crow-procure/agent/deal-key.json --vault crow-runner --title runner-deal-key
+op document create ~/escrow/local-only/agent/deal-key.json --vault crow-runner --title runner-deal-key
 ```
 
 ```bash
-op document create ~/crow-procure/agent/gas-key.json --vault crow-runner --title runner-gas-key
+op document create ~/escrow/local-only/agent/gas-key.json --vault crow-runner --title runner-gas-key
 ```
 
 - [ ] **Check:** the vault lists seven items, plus the RPC and the quote credential when you added them.
@@ -134,12 +134,12 @@ Why not `crow-parties`: that team holds the simulated parties' machines, and the
 
 ### 4. Install, moving the agent folder
 
-- [ ] Wait until no deal is open: each deal's key store stays in the Mac's agent folder. To check, run the Mac's runner with `resume ~/crow-procure/agent` (the `runner` command in `~/crow-slack/config.json`, then those words). It follows each funded deal to its end and prints "No funded deal to follow." when none is open.
-- [ ] Make the Mac's vault client clone current: `~/crow-procure/vault-client` at the commit `agent.json` pins, with `forge build` done there. The Slack app comes from `apps/slack-app` at the commit `--ref` names.
+- [ ] Wait until no deal is open: each deal's key store stays in the Mac's agent folder. To check, run the Mac's runner with `resume <agent folder>` (the `runner` command in the Slack settings, then those words). It follows each funded deal to its end and prints "No funded deal to follow." when none is open.
+- [ ] Put the private files in `~/escrow/local-only/`, which is not in git: the Slack settings as `slack-config.json`, the agent folder as `agent/`, and a vault client clone as `vault-client/`, at the commit `agent.json` pins, with `forge build` done there. The Slack app comes from `apps/slack-app` at the commit `--ref` names.
 - [ ] Run:
 
 ```bash
-infra/runner/deploy.sh --host $CROW_RUNNER --agent ~/crow-procure/agent
+infra/runner/deploy.sh --host $CROW_RUNNER --config ~/escrow/local-only/slack-config.json --vault-client ~/escrow/local-only/vault-client --agent ~/escrow/local-only/agent
 ```
 
 It prints the commits it will install and asks you to type `yes`. It sends `agent.json` and `rules.json`, never the key files.
@@ -166,7 +166,7 @@ Two copies on one bot token split Slack's messages between them, so the Mac's co
 
 - [ ] Stop Crow's Slack app on the Mac: press Ctrl-C in its terminal window, or close the window.
 - [ ] Stop the Mac's other agents that use the same gas key, or give the server its own gas key. The gas key is shared.
-- [ ] Run the deploy again, without `--agent`, and type `yes`:
+- [ ] Run the deploy again, with no private file, and type `yes`:
 
 ```bash
 infra/runner/deploy.sh --host $CROW_RUNNER
@@ -276,13 +276,25 @@ The journal keeps up to 1 GB and 90 days. The services print item names and stat
 
 ## Update after a merge
 
-From a holdback checkout on the Mac:
+The update needs a checkout of this repository on the Mac, and no other file. Bring the checkout up to date and run the deploy:
 
 ```bash
-infra/runner/deploy.sh --host $CROW_RUNNER
+cd ~/escrow/crow && git pull --ff-only && infra/runner/deploy.sh --host $CROW_RUNNER
 ```
 
-It installs holdback at the newest `main` on GitHub (or `--ref <branch or commit>`; the summary then says "On main: NO" for a commit not merged), the Slack app from `apps/slack-app` at the same commit, and the vault client at the commit `agent.json` pins.
+It installs holdback at the newest `main` on GitHub (or `--ref <branch or commit>`; the summary then says "On main: NO" for a commit not merged), the Slack app from `apps/slack-app` at the same commit, and the vault client at the commit the server's `agent.json` pins.
+
+- **What the server keeps:** its Slack settings (vault changes from Slack stay on), its registered owners, its agent folder, its vault client build and its staged rules. The summary says so before you type `yes`. If the server lacks one it needs, the deploy names it and stops before it changes anything.
+- **Changing a private file:** keep it in `~/escrow/local-only/`, which is not in git, and name it with its option: `--config`, `--agent`, `--vault-client` or `--staged`.
+- **Changing the Slack settings:** start from the server's own copy. The first command saves it on the Mac. Then add `"server": "passkey"` to its `owner` section, because the server's copy does not carry that line and a deploy without it turns vault changes from Slack off. Make your change, then run the second command:
+
+```bash
+ssh crow@$CROW_RUNNER sudo cat /etc/crow/slack-config.json > ~/escrow/local-only/slack-config.json
+```
+
+```bash
+infra/runner/deploy.sh --host $CROW_RUNNER --config ~/escrow/local-only/slack-config.json
+```
 
 - **What a deploy interrupts:** it restarts the Slack app, which stops any purchase in flight. Each start of the Slack app also starts a resume run, which follows every funded deal to its end, also when an earlier run is still going; a purchase not yet funded stops and the requester asks again.
 - **When the new Slack app does not connect:** install waits 90 s for "socket: connected". Then it puts the previous app back, restarts it, and stops with an error that names the failed copy (`/srv/crow/slack-app.failed`). The deploy command then exits with an error.
@@ -294,13 +306,13 @@ It installs holdback at the newest `main` on GitHub (or `--ref <branch or commit
 
 Set it up once, in this order:
 
-1. **Create the passkey vault** at approve.crow.direct for the runner's agent. A session prepares the setup link from the agent's address, the SHA-256 of its `rules.json` and its sellers (`apps/test-ramp/README.md`, "The Slack runner on a passkey vault"). Open it and approve with Face ID. Then set `vault` in `~/crow-procure/agent/agent.json` to the new vault's address.
-2. **Turn vault changes on for the server:** in `~/crow-slack/config.json`, the `owner` section lists the owners' Slack user IDs in `owners` and says `"server": "passkey"`. The ops agent's bot ID (`B…`) is in `requesters`.
+1. **Create the passkey vault** at approve.crow.direct for the runner's agent. A session prepares the setup link from the agent's address, the SHA-256 of its `rules.json` and its sellers (`apps/test-ramp/README.md`, "The Slack runner on a passkey vault"). Open it and approve with Face ID. Then set `vault` in the agent folder's `agent.json` (`~/escrow/local-only/agent/`) to the new vault's address.
+2. **Turn vault changes on for the server:** in the Slack settings ("Changing the Slack settings", above), the `owner` section lists the owners' Slack user IDs in `owners` and says `"server": "passkey"`. The ops agent's bot ID (`B…`) is in `requesters`.
 3. **Add the 1Password item** `runner-pilot-scan-1-quote` (step 1 of the checklist), when the pilot seller's quote task is in the rules.
 4. **Deploy**, with the staged rules files when a seller is to be added:
 
 ```bash
-infra/runner/deploy.sh --host $CROW_RUNNER --agent ~/crow-procure/agent --staged ~/crow-procure/staged
+infra/runner/deploy.sh --host $CROW_RUNNER --config ~/escrow/local-only/slack-config.json --agent ~/escrow/local-only/agent --staged ~/escrow/local-only/staged
 ```
 
 5. **Check:** in `#procurement`, `@Crow show limits` answers with "owner: a passkey, through approve.crow.direct".
@@ -334,24 +346,24 @@ ssh crow@$CROW_RUNNER sudo tar -C /srv/crow/agents -cf - agent-<id>/agent-key.js
 
 1. **Ask for the link:** in `#procurement`, type `@Crow register owner` (the ops agent may ask too). @Crow sends each listed owner a one-time link privately, valid 1 hour, with a "Register with passkey" button, and says so in the thread. Only links Crow's agent made work.
 2. **Register on the page:** press the button, then "Create a passkey", or "Use a passkey I already have" if you registered before. Approve with Face ID or Touch ID (twice for a new passkey). The page shows your owner code, five words such as "brave otter paints golden lanterns", and your passkey's name, six words. The code works once, within 30 minutes. Nothing is spent and no money moves. If you deploy yourself, the normal case, you compare the name with your own page. If someone else deploys, give them the code one way and say the name another way, for example aloud.
-3. **Deploy with the code,** typed with hyphens, and type `yes` when the deploy shows the passkey name the page showed:
+3. **Deploy with the code,** typed with hyphens, and with the Slack settings, saved from the server as in "Changing the Slack settings" above. Type `yes` when the deploy shows the passkey name the page showed:
 
 ```bash
-cd ~/escrow/crow && infra/runner/deploy.sh --host $CROW_RUNNER --register-owner brave-otter-paints-golden-lanterns
+cd ~/escrow/crow && infra/runner/deploy.sh --host $CROW_RUNNER --config ~/escrow/local-only/slack-config.json --register-owner brave-otter-paints-golden-lanterns
 ```
 
-The deploy reads the server's current agent, reads the code once, refuses a code from a link another agent made, shows the code and the passkey's name, and asks for `yes`. `--yes` does not answer it, and without a terminal the deploy stops. After `yes` it adds your passkey to `owner.wallets` in `~/crow-slack/config.json`, then goes on with the usual deploy, which writes it into the server's `owner.json`. If the name differs from the page's, answer no: the code is not yours. A code that expired or was used already stops the deploy before anything is sent; register again for a new one. The address is written only to `~/crow-slack/owner-registrations.log`.
+The deploy reads the server's current agent, reads the code once, refuses a code from a link another agent made, shows the code and the passkey's name, and asks for `yes`. `--yes` does not answer it, and without a terminal the deploy stops. After `yes` it adds your passkey to `owner.wallets` in that settings file, then goes on with the usual deploy, which writes it into the server's `owner.json`. If the name differs from the page's, answer no: the code is not yours. A code that expired or was used already stops the deploy before anything is sent; register again for a new one. The address is written only to `owner-registrations.log`, beside the settings file.
 
 Each setup link then asks for the passkey you registered, not a new one.
 
 Once you are registered:
 
-1. **Stage the rules the new vault buys under:** put exactly one rules file in `~/crow-procure/staged/`. The vault pays only the sellers that file names.
+1. **Stage the rules the new vault buys under:** put exactly one rules file in `~/escrow/local-only/staged/`. The vault pays only the sellers that file names.
 2. **Turn vault changes on for the server,** as in step 2 above (`"server": "passkey"`, the owners, the ops agent's bot ID in `requesters`).
-3. **Deploy with the staged rules:**
+3. **Deploy with the staged rules,** and with `--config` too when step 2 changed the settings:
 
 ```bash
-cd ~/escrow/crow && infra/runner/deploy.sh --host $CROW_RUNNER --staged ~/crow-procure/staged
+cd ~/escrow/crow && infra/runner/deploy.sh --host $CROW_RUNNER --staged ~/escrow/local-only/staged
 ```
 
 4. **Ask in `#procurement`,** or let the ops agent ask: `@Crow set up vault per-payment 250 per-day 500 lifetime 2000 fund 2000 days 30`, with your own whole-dollar amounts. `fund` and `days` are optional (the lifetime and 30 days). @Crow answers with one sentence: the limits, the sellers by name and the test dollars to add, and an "Approve with passkey" button.
@@ -372,7 +384,7 @@ Only one setup waits at a time: a second `set up vault` is refused until the fir
 The owner key never goes to the server, so the owner signer runs on the Mac:
 
 - **Limits:** `owner.ts plan`, `request` and `watch` on the Mac, as in `tools/procure/README.md`. The agent key stays the same, so the server needs nothing.
-- **A new seller or purchase task:** adopting new rules makes a new agent key on the Mac. Then replace the three documents in the vault `crow-runner` with the new folder's key files (`op document edit runner-agent-key <new folder>/agent-key.json`, and the same for the other two), and run `deploy.sh --host $CROW_RUNNER --agent ~/crow-procure/agent`. `deploy.sh --agent` refuses a rules file whose SHA-256 is not the salt in the agent's grant on chain (`procure.ts covered <folder>`), so a rules change nobody approved is never sent.
+- **A new seller or purchase task:** adopting new rules makes a new agent key on the Mac. Then replace the three documents in the vault `crow-runner` with the new folder's key files (`op document edit runner-agent-key <new folder>/agent-key.json`, and the same for the other two), and run `deploy.sh --host $CROW_RUNNER --agent <new folder>`. `deploy.sh --agent` refuses a rules file whose SHA-256 is not the salt in the agent's grant on chain (`procure.ts covered <folder>`), so a rules change nobody approved is never sent.
 
 ## If the server is taken over
 
@@ -398,7 +410,7 @@ For a leaked 1Password token alone, steps 1 to 5 apply: the token reads every ke
 - **A silent socket:** the heartbeat reads the Slack app's own log lines. A connection that dies without a close, and so without a log line, goes unseen until Slack's next reconnect.
 - **One copy only:** run one Slack app per bot token.
 - **A failing heartbeat:** a check the heartbeat cannot make becomes an alert like any problem. A heartbeat that cannot start at all (a broken `/etc/crow/heartbeat.json`) alerts no one; install checks that file before it installs it. The same holds when every run hangs until systemd stops it after 90 s. In both cases no beat goes out, so the outside watch says that the server is silent.
-- **Removing an owner:** the deploy only adds passkeys. To remove one, a session edits `owner.wallets` in `~/crow-slack/config.json`, then deploys.
+- **Removing an owner:** the deploy only adds passkeys. To remove one, a session edits `owner.wallets` in the Slack settings, then deploys ("Changing the Slack settings", above).
 - **A full passkey store:** approve.crow.direct keeps at most 20 claimed passkeys per vault. When a deploy says "Crow cannot take new owners right now", clear the ones `owner.json` no longer lists, then deploy again: `ssh crow@$CROW_RUNNER sudo -u crow-runner /usr/local/lib/crow/owner.sh prune-passkeys /srv/crow/agents/owner`. Prune before the deploy that claims a new owner, never between that claim and its deploy: until the deploy, the server's `owner.json` does not list the new owner, so a prune would drop the passkey just claimed.
 - **Crow's own vaults at approve.crow.direct:** the Worker variable `RAMP_CROW_VAULTS` in `apps/test-ramp/wrangler.jsonc` lists them, so links and passkeys from other vaults cannot crowd them out. When Crow adopts a new vault ("Your new vault is live"), add its address there, comma-separated, and redeploy the page. With an empty list the Worker logs a warning at start.
 - **A changed approve.crow.direct:** the passkey name is worked out on the Mac from the wallet the page returns and the code, so a wrong code or a mixed-up record shows a different name, and a name cannot be matched offline. Someone who has taken over approve.crow.direct could still show a name of their choosing on the page itself.

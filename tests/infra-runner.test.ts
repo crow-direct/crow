@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -41,6 +41,7 @@ describe('server config', () => {
     const r = slackConfig({ ...mac, owner: { ...mac.owner, server: 'passkey' } });
     expect(r.config.owner).toEqual({ dir: OWNER_DIR, owners: ['U0A'], command: OWNER_RUNNER });
     expect(OWNER_RUNNER).toEqual(['sudo', '-n', '-u', 'crow-runner', '/usr/local/lib/crow/owner.sh']);
+    expect(slackConfig({ ...r.config, owner: { ...r.config.owner, server: 'passkey' } }).config).toEqual(r.config);
     expect(slackConfig({ ...mac, owner: { ...mac.owner, server: 'key' } }).config.owner).toBeUndefined();
     expect(() => slackConfig({ ...mac, owner: { ...mac.owner, server: 'passkey', owners: ['B0BOT'] } })).toThrow(/owner\.owners/);
     const W = `0x${'Cb'.repeat(20)}`;
@@ -332,6 +333,72 @@ describe('owner.sh', () => {
       expect(r.stdout, a.join(' ')).toBe('');
     }
     expect(run(['request', owner, h, 'slack:T0ABC:U0ABC']).stderr).toMatch(/approve on approve\.crow\.direct, never here/);
+  });
+});
+
+describe('an update from the Mac', () => {
+  const PIN = 'c'.repeat(40);
+  const stub = (f: string, body: string) => { writeFileSync(f, `#!/bin/bash\n${body}`); chmodSync(f, 0o755); };
+  const setup = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'crow-update-'));
+    const server = join(dir, 'server');
+    for (const d of ['home', 'bin', 'server/etc/crow', 'server/srv/crow/agent', 'server/srv/crow/vault-client/out']) mkdirSync(join(dir, d), { recursive: true });
+    writeFileSync(join(server, 'etc/crow/slack-config.json'), '{"teamId":"T0ABC"}');
+    writeFileSync(join(server, 'srv/crow/agent/agent.json'), JSON.stringify({ version: 1, vaultClient: { dir: '/srv/crow/vault-client', commit: PIN } }));
+    stub(join(dir, 'bin/git'), `case "$*" in *" fetch "*) exit 0 ;; *"${server}/srv/crow/vault-client rev-parse HEAD") echo "$BUILT"; exit 0 ;; esac\nPATH="\${PATH#*:}" exec git "$@"\n`);
+    stub(join(dir, 'bin/ssh'), `[ -z "$SSH_DOWN" ] || exit 255\nshift 3\ncmd="$*"\ncmd="\${cmd//\\/srv\\/crow/${server}/srv/crow}"\nexec bash -c "\${cmd//\\/etc\\/crow/${server}/etc/crow}"\n`);
+    stub(join(dir, 'bin/sudo'), `case "$1" in install) mkdir -p "\${@: -1}" ;; bash) cat > /dev/null; echo "$*" > "${server}/installed" ;; *) exec "$@" ;; esac\n`);
+    const incoming = join(server, 'srv/crow/incoming');
+    const update = (args: string[] = [], env: Record<string, string> = {}) => {
+      const head = spawnSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+      const r = spawnSync('bash', [join(R, 'deploy.sh'), '--host', '192.0.2.1', '--ref', head, '--yes', ...args], { encoding: 'utf8', env: { PATH: `${join(dir, 'bin')}:${process.env['PATH']}`, HOME: join(dir, 'home'), BUILT: PIN, SSH_DOWN: '', ...env } });
+      return { ...r, installed: existsSync(join(server, 'installed')), sent: existsSync(incoming) ? readdirSync(incoming).sort() : null };
+    };
+    return { dir, server, update };
+  };
+
+  it('needs only the repository: it sends the Slack app and says what the server keeps', () => {
+    const { server, update } = setup();
+    const r = update();
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.sent).toEqual(['slack-app-commit', 'slack-app.tar']);
+    expect(readFileSync(join(server, 'installed'), 'utf8')).toMatch(/^bash -s -- --holdback [0-9a-f]{40}\n$/);
+    for (const part of ['Vault client', 'Slack app config', 'Owner passkeys', 'Agent folder', 'Staged rules']) expect(r.stdout).toMatch(new RegExp(`^  ${part}: +not sent; the server keeps its own`, 'm'));
+  });
+
+  it.each([
+    ['the Slack settings', 'etc/crow/slack-config.json', '--config'],
+    ['the agent folder', 'srv/crow/agent/agent.json', '--agent'],
+    ['the vault client build', 'srv/crow/vault-client/out', '--vault-client'],
+  ])('stops before it changes anything when the server has no copy of %s, and names it', (_name, file, option) => {
+    const { server, update } = setup();
+    rmSync(join(server, file), { recursive: true });
+    const r = update();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`the server has no /${file}: pass ${option} `);
+    expect([r.sent, r.installed]).toEqual([null, false]);
+  });
+
+  it('stops before it changes anything when the server cannot be read, or its vault client build is not at the pinned commit', () => {
+    const { update } = setup();
+    const down = update([], { SSH_DOWN: '1' });
+    expect(down.stderr).toMatch(/could not be read \(ssh exit 255\)\. Nothing was changed/);
+    const old = update([], { BUILT: 'd'.repeat(40) });
+    expect(old.stderr).toMatch(/pins the vault client at cccccccccccc, and the build on the server is at dddddddddddd: pass --vault-client/);
+    for (const r of [down, old]) expect([r.status, r.sent, r.installed]).toEqual([1, null, false]);
+  });
+
+  it('sends the Slack settings only when --config names them', () => {
+    const { dir, server, update } = setup();
+    const config = join(dir, 'settings.json');
+    writeFileSync(config, JSON.stringify({ teamId: 'T0NEW', owner: { owners: ['U0A'], server: 'passkey' } }));
+    const r = update(['--config', config]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.sent).toEqual(['slack-app-commit', 'slack-app.tar', 'slack-config.json']);
+    expect(JSON.parse(readFileSync(join(server, 'srv/crow/incoming/slack-config.json'), 'utf8'))).toMatchObject({ teamId: 'T0NEW', runner: RUNNER, owner: { dir: OWNER_DIR } });
+    const register = update(['--register-owner', 'brave-otter-paints-golden-lanterns']);
+    expect(register.status).toBe(1);
+    expect(register.stderr).toMatch(/--register-owner writes the new owner into the Slack settings: pass --config/);
   });
 });
 
