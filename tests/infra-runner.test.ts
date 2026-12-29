@@ -3,6 +3,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { jobIdFor } from '../apps/slack-app/src/app.ts';
 import { BASE_URL_ENV, KEY_ENV } from '../tools/duet/providers.ts';
 import { loadSecrets, mark } from './infra-op-stub.ts';
 // @ts-expect-error: plain .mjs modules with no type declarations
@@ -131,16 +132,32 @@ describe('procure.sh', () => {
   const who = 'slack:T0ABC:U0ABC';
   const req = `r-${'a1'.repeat(12)}`;
 
-  it('starts procure.ts with the runner env file for each shape the Slack app sends', () => {
-    const shapes = [
-      ['run', dir, '--job-id', 'slack-T0ABC-1764700000.123456', '--requester', who, '-'],
-      ['approve', dir, req, 'fund', '--by', who],
-      ['approve', dir, req, 'skip', '--by', who],
-      ...['status', 'details', 'why', 'work', 'chart'].map((w) => ['show', dir, 'job-1', w]),
-      ['check', dir],
-      ['resume', dir],
-      ['notices', dir],
-    ];
+  const job = jobIdFor('C0ABC', '1764700000.123456');
+
+  const sentByTheApp = (): string[][] => {
+    const app = readFileSync(join(ROOT, 'apps/slack-app/src/app.ts'), 'utf8');
+    const calls = [...app.matchAll(/this\.runner\(\[(.*?)\][,)]/g)].map((m) => m[1]!);
+    expect(calls).toHaveLength([...app.matchAll(/this\.runner\b(?! = )/g)].length);
+    const values: Record<string, string[][]> = {
+      'this.c.folder': [[dir]], jobId: [[job]], 'job.jobId': [[job]], '`${jobId}.r`': [[`${job}.r`]], requestId: [[req]], answer: [['fund'], ['skip']],
+      '`slack:${teamId}:${who}`': [[who]], '`slack:${teamId}:${user}`': [[who]], 'c.task': [['squares']],
+    };
+    const expand = (list: string): string[][] => list.split(', ').filter(Boolean).reduce<string[][]>((rows, part) => {
+      const word = /^'([^']*)'$/.exec(part)?.[1];
+      const options = word !== undefined ? [[word]] : values[part];
+      if (!options) throw new Error(`the Slack app sends ${part}: give it an example value here`);
+      return rows.flatMap((row) => options.map((o) => [...row, ...o]));
+    }, [[]]);
+    values['...extra'] = [...app.matchAll(/this\.startJob\([^[]*\[(.*?)\]\)/g)].flatMap((m) => expand(m[1]!));
+    return calls.flatMap(expand);
+  };
+
+  it('starts procure.ts with the runner env file for every command the Slack app sends', () => {
+    const sent = sentByTheApp();
+    expect(sent).toContainEqual(['rehearse', dir, '--job-id', `${job}.r`, '--requester', who, '--reuse-today', '-']);
+    expect(sent).toContainEqual(['run', dir, '--job-id', job, '--requester', who, '-']);
+    expect(sent).toContainEqual(['run', dir, '--job-id', job, '--requester', who, '--seller-consent', 'squares', '-']);
+    const shapes = [...sent, ['show', dir, job, 'why'], ['check', dir], ['resume', dir]];
     for (const a of shapes) {
       const r = run(a);
       expect(r.status, `${a.join(' ')}: ${r.stderr}`).toBe(0);
@@ -171,6 +188,15 @@ describe('procure.sh', () => {
       ['run', dir, '--job-id', 'job-1', '--requester', who, 'buy everything'],
       ['run', dir, '--job-id', '../x', '--requester', who, '-'],
       ['run', dir, '--job-id', 'job-1', '--requester', 'terminal', '-'],
+      ['run', dir, '--job-id', 'job-1', '--requester', who, '--seller-consent', '--ask', '-'],
+      ['run', dir, '--job-id', 'job-1', '--requester', who, '--seller-consent', 'squares', 'buy everything'],
+      ['rehearse', '/somewhere/else', '--job-id', 'job-1.r', '--requester', who, '--reuse-today', '-'],
+      ['rehearse', dir, '--job-id', 'job-1', '--requester', who, '--reuse-today', '-'],
+      ['rehearse', dir, '--job-id', '../x.r', '--requester', who, '--reuse-today', '-'],
+      ['rehearse', dir, '--job-id', 'job-1.r', '--requester', 'terminal', '--reuse-today', '-'],
+      ['rehearse', dir, '--job-id', 'job-1.r', '--requester', who, '-'],
+      ['rehearse', dir, '--job-id', 'job-1.r', '--requester', who, '--reuse-today', 'buy everything'],
+      ['tasks', dir, 'x'],
       ['approve', dir, 'r-short', 'fund', '--by', who],
       ['approve', dir, req, 'maybe', '--by', who],
       ['approve', dir, req, 'fund', '--by', 'slack:T0ABC:U0ABC x'],
