@@ -798,9 +798,7 @@ async function structuredJob(j: Job, o: JobOptions): Promise<JobEnd> {
   if (o.rehearse) {
     j.state.rehearsalKey = rehearsalKey(p.task.id, p.scope, p.budget);
     if (p.otherSeller !== undefined) j.state.notes = [`the request names ${text(p.otherSeller, 60)}; the run asks the requester to agree to ${p.task.vendor}`];
-    if (p.task.inbox) j.state.findings.push(`task: ${p.task.id} buys through the seller's inbox, where a quote is a real proposal; a rehearsal never sends one`);
     j.save();
-    if (p.task.inbox) return rehearsalEnd(j, 'refused', j.state.findings);
   }
   j.state.purpose = p.purpose ?? null;
   const limits = limitsFor(o.rules, p.task, [p.budget], p.deliverBy);
@@ -821,6 +819,10 @@ async function structuredJob(j: Job, o: JobOptions): Promise<JobEnd> {
     j.say('refused', { by: 'runner', field: 'scope', why: built.problems.join('; ') });
     if (o.rehearse) return rehearsalEnd(j, 'refused', [...j.state.findings, ...built.problems.map((x) => `scope: ${text(x, 200)}`)]);
     return j.end('refused', 'the scope is outside the task');
+  }
+  if (o.rehearse && p.task.inbox) {
+    const notes = [...(j.state.notes ?? []), `${p.task.id} buys through the seller's inbox, where a quote is a real proposal: the rehearsal asked for no price`];
+    return rehearsalEnd(j, j.state.findings.length ? 'refused' : 'rehearsed', j.state.findings, { notes });
   }
   j.say('quote.ask', { task: p.task.id, vendor: vendor.id, ...(vendor.name ? { vendorName: vendor.name } : {}), budgetBaseUnits: limits.budget, ...(limits.deliverBy !== undefined ? { deliverBy: new Date(limits.deliverBy * 1000).toISOString() } : {}) });
   const q = await askQuote(j, o.vault, o.rules, p.task, vendor.seller, built.scope, built.values, { ref: 'q1', plain: false, label: 'routine', labelTask: p.task.id, ask: o.ask === true, limits });
