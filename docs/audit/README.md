@@ -1,10 +1,12 @@
 # Audit package: start here
 
-This page is where an outside auditor of Crow's phase-one contracts starts. Crow (protocol name Holdback) is escrow for AI agents: a buyer's funds are held, the seller delivers, an adjudicator the parties chose decides, and the funds are released or refunded. It runs on Ethereum Sepolia with test tokens only.
+This page is where a reader of Crow's deployed phase-one contracts starts. Crow (protocol name Holdback) is escrow for AI agents: a buyer's funds are held, the seller delivers, an adjudicator the parties chose decides, and the funds are released or refunded. It runs on Ethereum Sepolia with test tokens only.
 
-The code to audit is `contracts/src/` at the git tag `contracts-phase-one-2`, the fixed version, deployed on Sepolia since 2026-11-19. Read these pages from `main`, which corrects them after the tag. On `main` the tag's five source files are unchanged, and `contracts/src/` and `contracts/test/` hold more: the seller's standing-offer contract and its tests (below). The first version, the tag `contracts-phase-one-1`, was deployed on 2026-11-13; an outside firm's automated scan read it, and the firm's fix review read the fixed version ([`outside-scan.md`](outside-scan.md)).
+**What the outside audit reads (D152, 2026-12-23).** The outside audit does not read this build. It waits until the next contract version (signing domain 0.9, on the branch `contracts-next`) is frozen and tagged, and then reads that version: the rules contract with its types, the seller's standing-offer contract and the drand verifier. No audit tag is made on `main`. These pages stay as the record of the deployed pilot, and [`engagement.md`](engagement.md) says what the engagement covers and what the freeze still needs [documented: D152 in crow-spec's `decisions/decisions-today.md`, which amends D77 and D80].
 
-**The fixed build.** D80 (2026-11-18) has the outside audit read the next build, which carries an outside scan's contract fixes (T-527, T-528 and T-529) on the lane `contracts-audit-ready`. Its tag will be `contracts-phase-one-2`. On the lane, [`state-model.md`](state-model.md), [`threat-model.md`](threat-model.md) TA-11 and the deployer's row, and [`functions.md`](functions.md), "The fixed build", describe it; the dated sections stay records of the tag.
+The code these pages describe is `contracts/src/` at the git tag `contracts-phase-one-2`, the fixed version, deployed on Sepolia since 2026-11-19. Read these pages from `main`, which corrects them after the tag. On `main` the tag's five source files are unchanged, and `contracts/src/` and `contracts/test/` hold more: the seller's standing-offer contract and its tests (below). The first version, the tag `contracts-phase-one-1`, was deployed on 2026-11-13; an outside firm's automated scan read it, and the firm's fix review read the fixed version ([`outside-scan.md`](outside-scan.md)).
+
+**The fixed build.** D80 (2026-11-18) had the outside audit read the fixed build, which carries an outside scan's contract fixes (T-527, T-528 and T-529) from the lane `contracts-audit-ready` and has the tag `contracts-phase-one-2`. D152 moved the audit to the next contract version. On the lane, [`state-model.md`](state-model.md), [`threat-model.md`](threat-model.md) TA-11 and the deployer's row, and [`functions.md`](functions.md), "The fixed build", describe it; the dated sections stay records of the tag.
 
 **The build on `main` (2026-12-22).** `contracts/src` on `main` is the tag's five files, unchanged, plus two files the tag does not have: `HoldbackStandingSeller.sol` and its interface, a seller's address for standing offers (ADR-0040). No outside reviewer has read those two [measured: `git diff --stat contracts-phase-one-2 e562f1c4 -- contracts/src` lists only them]. A security review by Crow's own agents read all seven files on 2026-12-22 and found no way to move held funds outside a deal's signed terms; what it found is in [`known-issues.md`](known-issues.md), section 1a, and what it proved, bounded or could not settle is in [`formal.md`](formal.md). It is not an audit by human reviewers. The figures for `main` are in "Figures as of 2026-12-22", below. The next contracts (signing domain 0.9) are on the branch `contracts-next` and are not what these pages describe.
 
@@ -12,7 +14,7 @@ Labels: **measured** (produced by the named command), **documented** (stated in 
 
 ## Reading order
 
-1. This page: the system on one page, how to build and test, and the dated figures. The engagement's terms (what to audit, what is excluded, what comes back) are in [`engagement.md`](engagement.md).
+1. This page: the system on one page, how to build and test, and the dated figures. The engagement's terms (what the audit reads, what is excluded, what comes back) are in [`engagement.md`](engagement.md).
 2. [`scope.md`](scope.md): what is in scope and out, the cuts phase one made, the dependencies, the trust assumptions and the prior reviews.
 3. [`threat-model.md`](threat-model.md): actors, assets, trust boundaries and attack classes.
 4. [`state-model.md`](state-model.md): every state a deal can be in on chain, and the signed-field register.
@@ -160,7 +162,7 @@ git -C holdback submodule update --init --recursive
 
 This section is a dated record of the review of 2026-12-22. Every number is measured by the command its row names unless a label says otherwise.
 
-- **Commit:** `main` at `e562f1c4d9bd7d820938a6ba9f4f131d9325d029`. Its `contracts/src` has the tree `bceabab1a2f07b096d9e2e606d4745a120525a5a` [measured: `git rev-parse e562f1c4:contracts/src`]. A commit to tag for an audit of this build is any later commit of `main` whose `contracts/src` has that tree.
+- **Commit:** `main` at `e562f1c4d9bd7d820938a6ba9f4f131d9325d029`. Its `contracts/src` has the tree `bceabab1a2f07b096d9e2e606d4745a120525a5a` [measured: `git rev-parse e562f1c4:contracts/src`]. No audit tag is made for this build (D152). A later commit of `main` holds the same contracts for as long as its `contracts/src` has that tree.
 - **Deployed:** the five files of the tag, as the record says. The seller contract is not in the record: each seller deploys its own through the deterministic deployment proxy ([`scope.md`](scope.md)).
 
 | File | Lines | nSLOC | Since the tag `contracts-phase-one-2` |

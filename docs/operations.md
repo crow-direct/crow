@@ -35,6 +35,13 @@ All on Rafa's Cloudflare account (its ID is the 1Password item that `config/secr
 | `VERDICTS_PER_CLIENT_PER_DAY` | 12 | New signed-verdict messages per client a day, across both nodes. New terms and new work each count as one |
 | `VERDICT_WORK_PER_CLIENT_PER_DAY` | 4 | Pieces of work judged for signed verdicts per client a day, across both nodes, so one client cannot use every call in `LIVE_VERDICT_CALLS_PER_DAY` |
 | `VERDICTS_PER_DAY` | 200 | The same across every client and both nodes |
+| `DEAL_TAGS` | off | Only the exact value `on` turns deal tags on (`docs/api.md`, "Deal tags"). With any other value, or none, the World gives the nodes no tags: discovery lists no `tags`, a `Holdback-Tag` header on a write or a commitment read, and a list's `tag`, are refused with 400 `invalid_terms`, no tag row is read or written, the four `TAGGED_` rows below count nothing, and the list shows every deal |
+| `TAGGED_READS_PER_MIN`, `TAGGED_WRITES_PER_MIN` | 600, 60 | Reads and writes a minute, per node, shared by every request that names a deal tag or acts on a tagged deal (`docs/api.md`, "Deal tags"), on top of each client's own budget |
+| `TAGGED_DEALS_PER_DAY` | 120 | New tagged deals a day across every client and both nodes |
+| `TAGGED_FUNDED_DEALS_PER_DAY` | 40 | Tagged deals the relayer funds a day across every client and both nodes, counted apart from `FUNDED_DEALS_PER_DAY` |
+| `TAGGED_FAUCET_GRANTS_PER_DAY` | 20 | Faucet grants a day to requests that name a tag, counted apart from the faucet's 600 mints a day |
+
+The defaults are in one place, `DEFAULT_TAGGED` in `apps/demo-cloud/src/limits.ts`. Tagged traffic has its own counts so that it never uses up an untagged client's share: a tagged funding is not counted in `FUNDED_DEALS_PER_DAY`, and a tagged faucet grant is not counted in the 600 mints. The per-client limits apply to tagged requests as to any other. A tagged deal seats no judge panel here, so it uses no call of `LIVE_JUDGE_CALLS_PER_DAY`. The operators' own timeouts (200 a day, 50 offer expiries) are one count for all deals: a tagged deal left to time out uses it.
 
 A client is an IPv4 address or an IPv6 /64. The faucet's per-client count (50 grants an hour) is kept in the World's storage, so a restart no longer resets it. The sign-up Worker allows 5 writes per 60 s per client (binding `SIGNUP_LIMIT` in `apps/early-access/wrangler.jsonc`). The operators and the sign-up Worker answer on their custom hostnames only (`workers_dev: false`).
 
@@ -106,7 +113,7 @@ pnpm exec wrangler kv key list --binding EMAILS --config apps/early-access/wrang
 # it says how many entries are not listed websites, checks none, echoes none and exits 1. Then delete the file.
 # A run shows each listed site this machine's IP address and the time of the run.
 pnpm exec wrangler kv key list --binding EMAILS --config apps/early-access/wrangler.jsonc --remote --prefix listing: > reports/listing-keys.json
-node scripts/listing-check.mjs reports/listing-keys.json
+node apps/early-access/listing-check.mjs reports/listing-keys.json
 
 # Crow's test seller and test buyer (T-222, T-239): one Worker; deploys, waits for both health lines to read
 # operational and the seller's agent card, and rolls back on its own; then run one deal against the buyer
@@ -296,7 +303,7 @@ A rollback by hand waits for Rafa, like a deploy.
 
 The operator nodes keep only what they already see (ADR-0024 §1, D39), in the World Durable Object and the account's Workers Logs. Nothing is served or published; publishing any aggregate (a status or stats page) is Rafa's gate. Code: `apps/demo-cloud/src/telemetry.ts`.
 
-- **Request log:** one line per request: Request-Id, time, node, method, route template, status, problem type, milliseconds. Never a body, a header value, an IP address, or the path (it carries addresses and IDs). Kept in World storage under `rl:<UTC hour>` for seven days, then deleted. `world.telemetry.lookup(requestId)` finds a line; the nodes' notes tell agents to quote the Request-Id.
+- **Request log:** one line per request: Request-Id, time, node, method, route template, status, problem type, milliseconds, and the label of a deal tag when the request named one or read a tagged deal (`docs/api.md`, "Deal tags"). Never a body, a header value, an IP address, or the path (it carries addresses and IDs). Kept in World storage under `rl:<UTC hour>` for seven days, then deleted. `world.telemetry.lookup(requestId)` finds a line; the nodes' notes tell agents to quote the Request-Id.
 - **Summary lines:** a `telemetry: "hour"` line when each hour ends and a `telemetry: "day"` line when each UTC day ends, written with `console.log` by the World. The World flushes at most once a minute, and an idle instance flushes waiting log lines on a timer. A line is written at the first flush after its hour ends, so a quiet hour's line can come late, at the next wake.
 - **Quota warnings:** an `alert: "durable-object-quota"` line (`console.warn`) when today's use passes 80% and again at 95% of a Free-tier daily limit. The account is on Workers Paid, where those numbers are not limits, so the line is an activity signal, not a cost or outage one. Adjudicator passes run only while a case waits for one, or while a Sepolia world's setup is unfinished ("Durable Object use" below).
 - **No invocation logs:** both wrangler files set `observability.logs.invocation_logs` to false, because Cloudflare's invocation logs record every request's headers, which carry `Authorization` (ReadTokens) and the caller's IP. Console lines and uncaught exceptions are still kept. `wrangler tail` still shows live requests, headers included, and stores nothing.
@@ -322,7 +329,9 @@ Read the lines in the dashboard: Workers & Pages, then holdback-op1, then Observ
 | 13 | First-try success | `signers.firstDealCompleted` of `signers.fresh`: parties whose first signed event was that day, and how many of their first deals have settled and are final (day) |
 | 14 | Active signers | `signers.active`: parties that signed that day, a count (day) |
 
-Funnel and signer numbers come from settlement events and each deal's finality only; no address leaves the computation.
+| 15 | Tagged deals and requests, counted apart | `taggedDeals.offered`: tagged deals offered that day (day); `taggedRequests`: requests that named a tag or read a tagged deal. Each is absent at 0 |
+
+Funnel and signer numbers come from settlement events and each deal's finality only; no address leaves the computation. A tagged deal (`docs/api.md`, "Deal tags") is in none of rows 9 to 14: its events are left out of the funnel, the outcomes and the signers, and a request that named a tag or read a tagged deal is left out of row 12. Rows 1 to 5 count every request, since they measure load.
 
 **Durable Object use.** The account is on Workers Paid (since 2026-11-02, per Rafa). Each month that includes 1 million Durable Object requests (alarm invocations count), 400,000 GB-s of duration, 25 billion SQLite rows read and 50 million rows written, account-wide; use past that is billed (about $0.15 per million requests, $12.50 per million GB-s, $0.001 per million rows read, $1.00 per million rows written), not refused (Cloudflare pricing, read 2026-11-03). As a daily pace that is about 33,000 requests, 13,000 GB-s, 833 million rows read and 1.7 million rows written. The World still measures its use against the Free tier's daily numbers (100,000 requests, 5,000,000 rows read, 100,000 rows written), which no longer stop anything and do not match the paid pace: requests pass the paid pace well before the 80% alert, and the row alerts fire at a small fraction of it. Before T-057, the SimChain world's per-second alarm, active all day, would have used the month's included requests in about 12 days and about 324,000 of the 400,000 GB-s (inferred: one request a second, 128 MB). Since T-057 either world, SimChain or Sepolia, runs an adjudicator pass only while a case awaits a demo adjudicator or a Sepolia world's setup is left (next list; ADR-0028 §5 as amended). The World counts every key a `get`, `list`, `put` or `delete` touches and every `setAlarm` as one row, as Cloudflare bills them. Internal rows are not counted, so the estimate is a lower bound.
 
@@ -397,7 +406,7 @@ The maintainers keep the cost notes privately (`docs/private-materials.md`).
 
 ## Headline metrics (T-066)
 
-The maintainers keep the notes on the console's headline metrics privately (`docs/private-materials.md`). The scripts that compute them are in `scripts/metrics/`.
+The maintainers keep the notes on the console's headline metrics privately (`docs/private-materials.md`). The scripts that compute them are in `scripts/metrics/`. `deal-timing.mjs` leaves every tagged deal out (`docs/api.md`, "Deal tags"): it reads the tagged commitment IDs from `GET /v1/commitments?tag=*` on a node whose discovery lists `tags`, and its `gaps` say how many it left out, or that the tagged deals could not be read. When discovery does not answer, it asks the node for the list anyway and trusts it only if every row carries a `tag`. `throughput.mjs` and `ops-cost.mjs` read its output, so they leave them out too.
 
 ## Machines
 

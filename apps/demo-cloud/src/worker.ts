@@ -7,9 +7,10 @@ import { KvFeedbackStore, type KvNamespace } from './feedback-store.js';
 import { fileSellers, type HostFiles } from './files.js';
 import { admitted, clientKey, emptySegment, flooded, oversized } from './limits.js';
 import { carryThrough, recover, RECOVERY_ALARM_MS, stoppedForRecovery, type RecoverableStorage } from './recovery.js';
+import { inOneCommit, type DurableStorage } from './storage.js';
 import { SECURITY_TXT_URL, secured } from './headers.js';
 
-interface DurableObjectStorage extends RecoverableStorage {
+interface DurableObjectStorage extends RecoverableStorage, DurableStorage {
   list<T = unknown>(options: { prefix: string; end?: string; limit?: number }): Promise<Map<string, T>>;
   getAlarm(): Promise<number | null>;
   setAlarm(at: number): Promise<void>;
@@ -165,7 +166,7 @@ export class World {
       if (why) return new NoWorld(why);
       const kind = stored ?? asked!;
       return PublicWorld.open({
-        storage: this.state.storage,
+        storage: inOneCommit(this.state.storage),
         env: strings(this.env),
         deployedAt: deployTime(this.env),
         ...(this.env.MIN_WINDOW_SEC ? { minWindowSec: Number(this.env.MIN_WINDOW_SEC) } : {}),

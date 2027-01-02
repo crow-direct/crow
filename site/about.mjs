@@ -1,5 +1,5 @@
-import { CARDS, footerHtml } from './footer.ts';
-import { drawerScript } from './drawer.ts';
+import { CARDS, footerHtml } from './brand/footer.ts';
+import { drawerScript } from './brand/drawer.ts';
 import { sectionHead } from './brand/kit.mjs';
 import { pageHead, plain } from './trust.mjs';
 

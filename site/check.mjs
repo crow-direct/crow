@@ -3,7 +3,7 @@ import { FACES, SHEETS, fontFaceCss } from './fonts.mjs';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { OG_IMAGE, OG_VIDEO } from './footer.ts';
+import { OG_IMAGE, OG_VIDEO } from './brand/footer.ts';
 import { trustFacts } from './trust.mjs';
 import { ICON_FILES } from './brand/kit.mjs';
 import { CERTIFIED_FILE, CERTIFIED_URL, RELEASES_FILE } from './certified.mjs';
@@ -332,7 +332,7 @@ for (const [p, text] of filledGuides) if (!nonAscii(guides.get(p) ?? '').length)
 
 const LOOK_ROOTS = ['site', 'apps', 'tools', 'examples', 'scripts', 'packages'];
 const DRAWS_A_PAGE = /<style|<!doctype html|^:root|\bbody ?\{|\bcolor: ?['"]?#/im;
-const KIT_READERS = ['footer.ts', 'drawer.ts', 'home.mjs', 'home-scene.js', 'home-crow.js', 'home-sky.css', 'home.js', 'brand/components.css', 'brand/kit.mjs', 'brand/icons.mjs'];
+const KIT_READERS = ['brand/footer.ts', 'brand/drawer.ts', 'home.mjs', 'home-scene.js', 'home-crow.js', 'home-sky.css', 'home.js', 'brand/components.css', 'brand/kit.mjs', 'brand/icons.mjs'];
 const COPIES = ['../apps/test-agents/src/headers.ts', '../apps/slack-app/src/seller.ts'];
 const PLAIN_ON_PURPOSE = new Map([
   ['brand/tokens.css', 'it holds the values'],

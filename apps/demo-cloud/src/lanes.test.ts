@@ -89,6 +89,9 @@ class Watched implements WorldStorage {
     this.lanes.deleted += keys.filter((k) => k.startsWith('lane:')).length;
     return this.inner.delete(keys);
   }
+  batch(put: Record<string, unknown>, remove?: string[]): Promise<void> {
+    return this.inner.batch(put, remove);
+  }
   async list<T = unknown>(o: { prefix: string; end?: string }): Promise<Map<string, T>> {
     const found = await this.inner.list<T>(o);
     if (o.prefix === 'lane:') this.lanes.read += found.size;

@@ -90,6 +90,18 @@ function parse(text: string): Read<unknown> {
   }
 }
 
+const tooLarge = (text: string): boolean => {
+  const doc = parse(text);
+  const pending: unknown[] = doc.ok ? [doc.value] : [];
+  while (pending.length > 0) {
+    const v = pending.pop();
+    if (typeof v === 'number' && Math.abs(v) > Number.MAX_SAFE_INTEGER) return true;
+    if (typeof v === 'object' && v !== null) pending.push(...(Object.values(v) as unknown[]));
+  }
+  return false;
+};
+const COMPARES_NUMBERS = ['unique_key', 'regex_match_rate_min', 'reference_row_match_min'];
+
 const depth = (v: unknown): number => (Array.isArray(v) ? 1 + Math.max(0, ...v.map(depth)) : isObj(v) ? 1 + Math.max(0, ...Object.values(v).map(depth)) : 1);
 
 function readTable(text: string, mime: string): Read<Table> {
@@ -337,8 +349,10 @@ function columnKind(c: Obj, d: Delivery): Decision | undefined {
   }
   const tr = readTable(d.text, d.mime);
   if (!tr.ok) return fail();
+  if (d.mime === 'application/json' && COMPARES_NUMBERS.includes(c.type as string) && tooLarge(d.text)) return fail();
   const t = tr.value;
-  const col = (name: unknown) => t.columns.indexOf(name as string);
+  const once = (columns: string[], name: unknown) => columns.indexOf(name as string) === columns.lastIndexOf(name as string);
+  const col = (name: unknown) => (once(t.columns, name) ? t.columns.indexOf(name as string) : -1);
   switch (c.type) {
     case 'row_count_range':
       return { refused: false, passed: t.rows.length >= (c.min as number) && t.rows.length <= (c.max as number) };
@@ -376,10 +390,11 @@ function columnKind(c: Obj, d: Delivery): Decision | undefined {
       }
       if ([...text].some((ch) => HIDDEN.tag!(ch.codePointAt(0)!))) return fail();
       const rr = readTable(text, d.mime);
-      if (!rr.ok) return fail();
+      if (!rr.ok || (d.mime === 'application/json' && tooLarge(text))) return fail();
       const rt = rr.value;
       const key = c.keyColumn as string;
       if (rt.columns.indexOf(key) < 0 || col(key) < 0) return fail();
+      if (rt.columns.some((name) => !once(rt.columns, name) || !once(t.columns, name))) return fail();
       const first = new Map<string, Cell[]>();
       for (const r of t.rows) if (!first.has(JSON.stringify(r[col(key)]))) first.set(JSON.stringify(r[col(key)]), r);
       const matched = rt.rows.filter((r) => {

@@ -4,8 +4,8 @@ import https from 'node:https';
 import { BlockList, isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
-import { LISTING_PREFIX, websiteOf } from '../apps/early-access/listing.js';
-import { plain } from '../examples/plain.ts';
+import { LISTING_PREFIX, websiteOf } from './listing.js';
+import { plain } from '../../examples/plain.ts';
 
 export const MAX_BYTES = 65_536;
 export const TIMEOUT_MS = 5000;
@@ -63,7 +63,7 @@ export function websitesIn(text) {
   return { websites: [...websites], entries: items.length, notWebsites };
 }
 
-const schema = JSON.parse(readFileSync(new URL('../site/card.schema.json', import.meta.url), 'utf8'));
+const schema = JSON.parse(readFileSync(new URL('../../site/card.schema.json', import.meta.url), 'utf8'));
 const passesSchema = new Ajv2020({ strict: true }).compile(schema);
 
 const resolveAll = (hostname) => lookup(hostname, { all: true, verbatim: true });
@@ -159,7 +159,7 @@ export async function checkList(text, deps = {}, say = () => {}) {
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const file = process.argv[2];
   if (process.argv.length !== 3 || file.startsWith('-')) {
-    console.error('usage: node scripts/listing-check.mjs <file>\n  <file> is a read-out of the list: one listed website on each line, or the JSON list that `wrangler kv key list --prefix listing:` prints.\n  It prints one JSON line for each website: the website, whether it publishes a valid Crow card, and why. It changes nothing.\n  A file that holds anything but listed websites is refused whole, with exit 1: delete it, and read the list out again.');
+    console.error('usage: node apps/early-access/listing-check.mjs <file>\n  <file> is a read-out of the list: one listed website on each line, or the JSON list that `wrangler kv key list --prefix listing:` prints.\n  It prints one JSON line for each website: the website, whether it publishes a valid Crow card, and why. It changes nothing.\n  A file that holds anything but listed websites is refused whole, with exit 1: delete it, and read the list out again.');
     process.exit(2);
   }
   let text = '';

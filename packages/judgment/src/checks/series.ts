@@ -1,6 +1,6 @@
 import type { Result } from '@holdback/core';
 import type { StepBudget } from './safe-regex.js';
-import { hasShape, isPointer, resolve, type ParsedDelivery } from './signature-valid.js';
+import { hasShape, isPointer, resolve, unread, type ParsedDelivery } from './signature-valid.js';
 import { chargeChars } from './cost.js';
 import { cellAt, cellText, type Table } from './table.js';
 
@@ -30,7 +30,7 @@ export function readArray(pointer: string, label: string, json: () => ParsedDeli
   budget.spend(DATA_WORK.perSeries);
   chargeChars(budget, pointer.length);
   const parsed = json();
-  if (!parsed.ok) return { ok: false, detail: 'not a JSON document' };
+  if (!parsed.ok) return { ok: false, detail: unread(parsed, 'not a JSON document') };
   const found = resolve(parsed.value, pointer);
   if (!found) return { ok: false, detail: `${label}: nothing at the pointer` };
   if (!Array.isArray(found.value)) return { ok: false, detail: `${label}: not an array` };

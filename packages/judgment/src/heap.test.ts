@@ -126,16 +126,18 @@ describe('the same judgment at a 64 MB, a 128 MB and a 512 MB heap', () => {
       } finally {
         await bundle.close();
       }
-      const at = (mb: number) =>
-        Promise.all(
-          CASES.map(async (c) => {
-            const { stdout } = await run(process.execPath, [`--max-old-space-size=${mb}`, file, JSON.stringify([c])], { encoding: 'utf8', maxBuffer: 64 << 20, timeout: 60_000 }).catch((e: { stderr?: string; killed?: boolean }) => {
-              const why = e.killed ? 'over 60 s' : ((e.stderr ?? '').split('\n').find((l) => /heap|Allocation|Error/.test(l)) ?? 'no reason printed');
-              throw new Error(`${c.shape} at ${c.units ?? c.bytes} ${c.units === undefined ? 'bytes' : 'units'} failed at ${mb} MB: ${why}`);
-            });
-            return (JSON.parse(stdout) as unknown[])[0];
-          }),
-        );
+      const one = async (mb: number, c: Case): Promise<unknown> => {
+        const { stdout } = await run(process.execPath, [`--max-old-space-size=${mb}`, file, JSON.stringify([c])], { encoding: 'utf8', maxBuffer: 64 << 20, timeout: 60_000 }).catch((e: { stderr?: string; killed?: boolean }) => {
+          const why = e.killed ? 'over 60 s' : ((e.stderr ?? '').split('\n').find((l) => /heap|Allocation|Error/.test(l)) ?? 'no reason printed');
+          throw new Error(`${c.shape} at ${c.units ?? c.bytes} ${c.units === undefined ? 'bytes' : 'units'} failed at ${mb} MB: ${why}`);
+        });
+        return (JSON.parse(stdout) as unknown[])[0];
+      };
+      const at = async (mb: number): Promise<unknown[]> => {
+        const rows: unknown[] = [];
+        for (const c of CASES) rows.push(await one(mb, c));
+        return rows;
+      };
       const small = await at(64);
       const middle = await at(128);
       const large = await at(512);

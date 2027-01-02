@@ -834,6 +834,7 @@ const RECOVERY_SEC = 2700;
 const BEHIND_POLLS = 120;
 const KEEP_AFTER_END_MS = 86_400_000;
 const SLOW_POLLS = 12;
+const LATE_JOB_SHARE = 4;
 const SLOWEST_MS = 3_600_000;
 const QUIET_REPOSTS = 3;
 const unbase64 = (text: string): Uint8Array => Uint8Array.from(atob(text), (ch) => ch.charCodeAt(0));
@@ -1562,6 +1563,8 @@ export async function createSellerAdapter(c: SellerAdapterConfig, env: Readonly<
           save();
           emit('job.status', { commitmentId: id, status: job.status, secSinceStarted: secBetween(deal.times?.started, now) });
         }
+        const leftMs = Date.parse(deliverBy) - now;
+        if (leftMs * LATE_JOB_SHARE < Date.parse(deliverBy) - Date.parse(deal.terms.createdAt)) alertOnce(deal, { type: 'job.still_running', commitmentId: id, jobId: deal.jobId!, deliverBy }, `the seller's job ${deal.jobId} is still running with ${Math.round(leftMs / 1000)} s left before deliverBy ${deliverBy}, less than a quarter of the deal's delivery window. The adapter keeps asking for the result and delivers it if it passes the checks before deliverBy; after it nothing can be delivered, and the buyer may reclaim the hold`);
         return;
       }
       if (job.state === 'failed') {
