@@ -31,7 +31,7 @@ const CSV = 'customer_id,email\n1,ada@example.com\n2,alan@example.com\n3,grace@e
 const TOTAL = '26010000';
 
 let demo: TwoOrigins;
-let seller: { quoteUrl: string; address: string; swapKey: boolean; credential: string | null; close(): Promise<void> };
+let seller: { quoteUrl: string; address: string; swapKey: boolean; credential: string | null; work: string; close(): Promise<void> };
 const stores: string[] = [];
 const store = () => {
   const dir = mkdtempSync(join(tmpdir(), 'buyer-signer-'));
@@ -46,11 +46,11 @@ async function serveSeller(operators: string[]): Promise<typeof seller> {
   const role = (r: string): string => found.adjudicators.find((a: J) => a.role === r).address;
   const adjudicators = { primary: role('primary'), fallback: role('fallback'), appeal: role('appeal') };
   let open = true;
-  const state = { swapKey: false, credential: null as string | null };
-  const deliverWhenHeld = async (id: `0x${string}`, terms: J) => {
+  const state = { swapKey: false, credential: null as string | null, work: CSV };
+  const deliverWhenHeld = async (id: `0x${string}`, terms: J, work: string) => {
     while (open) {
       const s = await agent.call('GET', `/v1/commitments/${id}`);
-      if (s.escrowState === 'Held') return void (await agent.deliver(terms, new TextEncoder().encode(CSV)));
+      if (s.escrowState === 'Held') return void (await agent.deliver(terms, new TextEncoder().encode(work)));
       await new Promise((r) => setTimeout(r, 100));
     }
   };
@@ -62,7 +62,7 @@ async function serveSeller(operators: string[]): Promise<typeof seller> {
     const asked = JSON.parse(Buffer.concat(chunks).toString()) as { buyer: string; buyerEncryptionPublicKey: string };
     const encryptionPublicKey = state.swapKey ? agent.encryptionPublicKey : asked.buyerEncryptionPublicKey;
     const offer = await agent.offer({ disclosure: 'public', template: 'checks-only', clubId: found.clubId, seller: agent.address, buyer: { address: asked.buyer, encryptionPublicKey }, adjudicators, price: PRICE, deliverable: DELIVERABLE, checks: CHECKS, timing: TIMING });
-    void deliverWhenHeld(offer.id, offer.terms).catch(() => undefined);
+    void deliverWhenHeld(offer.id, offer.terms, state.work).catch(() => undefined);
     const adjudication = (await agent.registration(adjudicators.primary)).fee.min;
     const operator = found.schedule ? operatorFeeOf(PRICE, found.schedule) : 0n;
     const fees = { adjudication, operator: { token: PRICE.token, amount: operator.toString() }, total: { token: PRICE.token, amount: (BigInt(PRICE.amount) + BigInt(adjudication.amount) + operator).toString() } };
@@ -83,6 +83,12 @@ async function serveSeller(operators: string[]): Promise<typeof seller> {
     },
     set credential(v: string | null) {
       state.credential = v;
+    },
+    get work() {
+      return state.work;
+    },
+    set work(v: string) {
+      state.work = v;
     },
     close: async () => {
       open = false;
@@ -143,6 +149,50 @@ describe('buyer-signer.ts', () => {
     expect(await balance(done.buyer)).toBe('0');
     const saved = JSON.parse(readFileSync(join(dir, readdirSync(dir)[0]!), 'utf8')) as { privateKey: string; encryptionSecretKey: string };
     for (const secret of [saved.privateKey, saved.privateKey.slice(2), saved.encryptionSecretKey]) expect(r.out + r.err).not.toContain(secret);
+  }, 60_000);
+
+  it.each([
+    ['a UTF-8 byte-order mark', `\uFEFF${CSV}`],
+    ['no byte-order mark', CSV],
+  ])('resume opens a paid CSV that starts with %s, twice, as the bytes the operators record', async (_name, csv) => {
+    const dir = store();
+    stores.push(`${dir}-files`);
+    const node = (args: string[]) => new Promise<{ code: number | null; out: string; err: string }>((resolve) => {
+      const child = spawn(process.execPath, [here('./buy-with-signer.ts'), ...args], { env: { ...process.env, HOLDBACK_OPERATORS: demo.urls.join(',') } });
+      let out = '', err = '';
+      child.stdout.on('data', (d: Buffer) => (out += d.toString()));
+      child.stderr.on('data', (d: Buffer) => (err += d.toString()));
+      child.on('exit', (code) => resolve({ code, out, err }));
+    });
+    seller.work = csv;
+    let id: string;
+    try {
+      const stop = await node([seller.quoteUrl, dir, JSON.stringify('3 rows of customer_id,email'), TOTAL, '--stop-after-funding']);
+      expect(stop.code, stop.err).toBe(3);
+      id = (JSON.parse(stop.out) as { commitmentId: string }).commitmentId;
+    } finally {
+      seller.work = CSV;
+    }
+    const funding = await node(['approve', dir, id, TOTAL, '--stop-after-funding']);
+    expect(funding.code, funding.err).toBe(0);
+    const recorded = async () => {
+      const { items } = (await (await fetch(`${demo.urls[0]}/v1/commitments/${id}/events?limit=200`)).json()) as { items: Array<{ type: string; payload: { plaintextSha256: string } }> };
+      return items.find((e) => e.type === 'delivery.submitted')?.payload.plaintextSha256;
+    };
+    const sha = (bytes: Uint8Array) => crypto.subtle.digest('SHA-256', new Uint8Array(bytes)).then((d) => `sha256:${Buffer.from(d).toString('hex')}`);
+    const r = await node(['resume', dir]);
+    expect(r.code, r.err).toBe(0);
+    const done = JSON.parse(r.out) as { outcome: string; work: string; saved: { work: string | null } };
+    expect(done.outcome).toBe('Released');
+    expect(done.work).toBe(csv);
+    expect(await recorded()).toBe(await sha(new TextEncoder().encode(csv)));
+    expect(done.saved.work).toBe(join(`${dir}-files`, `${id}.work.csv`));
+    expect(await sha(readFileSync(done.saved.work!))).toBe(await recorded());
+    const again = await node(['resume', dir, id]);
+    expect(again.code, again.err).toBe(0);
+    expect(JSON.parse(again.out)).toMatchObject({ commitmentId: id, outcome: 'Released', work: csv, saved: { work: done.saved.work } });
+    expect(await sha(readFileSync(done.saved.work!))).toBe(await recorded());
+    for (const url of demo.urls) expect(((await (await fetch(`${url}/v1/commitments/${id}`)).json()) as { escrowState: string }).escrowState).toBe('Released');
   }, 60_000);
 
   it('makeKeys saves fresh keys with file mode 0600 and shows no secret key', async () => {
