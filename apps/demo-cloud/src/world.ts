@@ -26,6 +26,8 @@ import {
   type RegistrationStore,
   type StoredRegistration,
   type TestAccount,
+  DealTags,
+  parseTag,
   PROBLEM_BASE,
   PROBLEMS,
   SCHEMA_VERSION,
@@ -39,7 +41,7 @@ import { fetchStarts, HOST_OPEN_FILE_DEALS, openFileDeals, tooManyFileDeals, typ
 import { StorageInbox } from './inbox-store.js';
 import { storageVerdicts } from './verdict-store.js';
 import { StorageLanes } from './lanes.js';
-import { JudgedDealsPerPair, DailyCaps, dailyCapQuota, DEFAULT_JUDGED_DEALS_PER_PAIR, secondsToUtcMidnight, DEFAULT_DAILY_CAPS, DEFAULT_RATE, FLOOD_CEILING, wholeNumberVar } from './limits.js';
+import { JudgedDealsPerPair, DailyCaps, dailyCapQuota, DEFAULT_JUDGED_DEALS_PER_PAIR, secondsToUtcMidnight, DEFAULT_DAILY_CAPS, DEFAULT_RATE, DEFAULT_TAGGED, FLOOD_CEILING, wholeNumberVar } from './limits.js';
 import type { WorldStorage } from './storage.js';
 import { dealFacts, Telemetry, type DayFacts, type HeldRejectEvent, type TelemetryOptions } from './telemetry.js';
 
@@ -208,6 +210,7 @@ const onChainClock = (budget: TimeoutBudgetRows, skewMs: () => number): TimeoutB
 });
 export const networkOf = (chainId: number): Network => (chainId === 84532 ? BASE_SEPOLIA : SEPOLIA);
 const explorerOf = (chainId: number): string => (TEST_CHAINS[chainId] ?? TEST_CHAINS[11155111]!).explorer;
+export const DEAL_TAG_LABELS: readonly string[] = ['gameplay'];
 const FAUCET_PER_CLIENT = 50;
 const FAUCET_MINTS_PER_DAY = 600;
 const REGISTRATION_TTL_MS = 365 * 86_400_000;
@@ -663,6 +666,7 @@ export async function fileUses(chain: SimChain | EvmSettlement, unretired: (id: 
 
 export class PublicWorld {
   verdicts?: VerdictDesk;
+  tags?: DealTags;
   private persisted: number;
   private persisting: Promise<void> = Promise.resolve();
   private failed = false;
@@ -881,6 +885,7 @@ export class PublicWorld {
     if (faucetAmount > faucetMaxAmount) throw new Error(`faucetAmount ${faucetAmount} is above faucetMaxAmount ${faucetMaxAmount}`);
     const faucetWindowSec = o.faucetWindowSec ?? 3600;
     const faucetPerClient = o.faucetPerClient ?? FAUCET_PER_CLIENT;
+    const taggedFaucetGrants = wholeNumberVar(o.env, 'TAGGED_FAUCET_GRANTS_PER_DAY', DEFAULT_TAGGED.faucetGrants);
     const tokenAmount = (v: bigint): TokenAmount => ({ token, amount: v.toString() }) as TokenAmount;
     const registration = async (address: Address): Promise<AdjudicatorRegistration | null> => {
       const r = await registrations.get(address);
@@ -902,7 +907,7 @@ export class PublicWorld {
       judgment: (id) => records.get(id) ?? null,
       judgments: recordsOf,
       deletion: (id, op) => deletions.log?.get(id, op) ?? null,
-      faucet: grantFrom({ storage, ledger, club, principal, domain, token, symbol, amount: faucetAmount, maxAmount: faucetMaxAmount, windowSec: faucetWindowSec, perClient: faucetPerClient, secret, now, ...(live ? { live } : {}) }),
+      faucet: grantFrom({ storage, ledger, club, principal, domain, token, symbol, amount: faucetAmount, maxAmount: faucetMaxAmount, windowSec: faucetWindowSec, perClient: faucetPerClient, taggedGrantsPerDay: taggedFaucetGrants, secret, now, ...(live ? { live } : {}) }),
     };
     const gasQuote = o.live ? (o.env['OPERATOR_FEE_GAS'] ?? '0') : undefined;
     const operatorFee = operatorFeeFromEnv(o.env, lc(key('demo-operator-fees').address) as Address, token, gasQuote);
@@ -916,6 +921,17 @@ export class PublicWorld {
     const turnsDeclined = new Map<Hex32, DeclinedTurn>();
     const waiting = new Map<Hex32, WaitingTurn>();
     const held = new Map<Hex32, HeldReject>(Array.from(await storage.list<HeldReject>({ prefix: 'hr:' }), ([k, v]) => [k.slice(3) as Hex32, v]));
+    const tagRows = o.env?.DEAL_TAGS === 'on' ? Array.from(await storage.list<{ tag?: unknown } | null>({ prefix: 'tg:' })) : undefined;
+    const readable = (tagRows ?? []).flatMap(([k, v]) => (typeof v?.tag === 'string' && typeof parseTag(v.tag, DEAL_TAG_LABELS) !== 'string' ? [[k.slice(3) as Hex32, v.tag] as const] : []));
+    if (tagRows && readable.length < tagRows.length) o.onError?.(new Error(`World could not read ${tagRows.length - readable.length} of ${tagRows.length} stored deal tag rows (tg:), so those deals are served without a tag. The rows are kept as they are`));
+    const tags = tagRows
+      ? new DealTags({
+          labels: DEAL_TAG_LABELS,
+          seatsPanel: needsPanel,
+          rows: readable,
+          save: (id, tag) => (tag === undefined ? storage.delete([`tg:${id}`]).then(() => undefined) : storage.put({ [`tg:${id}`]: { tag, at: now() } })),
+        })
+      : undefined;
     const operators: Operator[] = [];
     const publicUrls = String(o.env?.OPERATOR_URLS ?? '').split(',').map((u) => trimTrailingSlashes(u.trim())).filter((u) => /^https:\/\//.test(u));
     const rate = o.rateLimit ?? { writes: wholeNumberVar(o.env, 'RATE_WRITES_PER_MIN', DEFAULT_RATE.writes), reads: wholeNumberVar(o.env, 'RATE_READS_PER_MIN', DEFAULT_RATE.reads), windowMs: 60_000 };
@@ -928,7 +944,11 @@ export class PublicWorld {
       verdicts: wholeNumberVar(o.env, 'VERDICTS_PER_CLIENT_PER_DAY', DEFAULT_DAILY_CAPS.verdicts),
       verdictsAll: wholeNumberVar(o.env, 'VERDICTS_PER_DAY', DEFAULT_DAILY_CAPS.verdictsAll),
       verdictWork: wholeNumberVar(o.env, 'VERDICT_WORK_PER_CLIENT_PER_DAY', DEFAULT_DAILY_CAPS.verdictWork),
+      taggedDeals: wholeNumberVar(o.env, 'TAGGED_DEALS_PER_DAY', DEFAULT_TAGGED.deals),
+      taggedFundedDeals: wholeNumberVar(o.env, 'TAGGED_FUNDED_DEALS_PER_DAY', DEFAULT_TAGGED.fundedDeals),
     };
+    const tagRate = { reads: wholeNumberVar(o.env, 'TAGGED_READS_PER_MIN', DEFAULT_TAGGED.readsPerMin), writes: wholeNumberVar(o.env, 'TAGGED_WRITES_PER_MIN', DEFAULT_TAGGED.writesPerMin) };
+    const tagLimits = { dealsPerDay: capLimits.taggedDeals, fundedDealsPerDay: capLimits.taggedFundedDeals, faucetGrantsPerDay: taggedFaucetGrants, day: 'UTC' };
     const judgedPerPair = new JudgedDealsPerPair(storage, now, secret, o.judgedDealsPerPairPerDay ?? wholeNumberVar(o.env, 'JUDGED_DEALS_PER_PAIR_PER_DAY', DEFAULT_JUDGED_DEALS_PER_PAIR));
     const caps = new DailyCaps(storage, now, secret, capLimits);
     let ourAddresses: ReadonlySet<string> = new Set();
@@ -1090,8 +1110,9 @@ export class PublicWorld {
           notices,
           ...(feedback ? { feedback } : {}),
           dealKeys: dealKeysOf,
+          ...(tags ? { tags, tagRate, tagLimits } : {}),
           log: (e) =>
-            telemetry.request({ requestId: e.requestId, at: Math.floor(now() / 1000), node: i === 1 ? 1 : 0, method: e.method, route: e.route, status: e.status, ...(e.problem ? { problem: e.problem } : {}), ms: e.ms }),
+            telemetry.request({ requestId: e.requestId, at: Math.floor(now() / 1000), node: i === 1 ? 1 : 0, method: e.method, route: e.route, status: e.status, ...(e.problem ? { problem: e.problem } : {}), ms: e.ms, ...(e.tag ? { tag: e.tag } : {}) }),
         }),
       );
     }
@@ -1237,6 +1258,7 @@ export class PublicWorld {
     deskAlive = () => !world.broken;
     await verdicts.load();
     world.verdicts = verdicts;
+    if (tags) world.tags = tags;
     await world.look();
     if (world.due || !world.ready()) world.stir();
     return world;
@@ -1245,14 +1267,15 @@ export class PublicWorld {
   private readonly facts: DayFacts = async (day, window) => {
     const chain = this.chain;
     const log = chain.log();
-    if (chain instanceof EvmSettlement) return { ...dealFacts(log, (id) => chain.finality(id as Hex32) ?? undefined, window), journalEntries: log.length, liveJudges: await this.panel.budget.on(day) };
+    const tagged = (id: string) => this.tags?.of(id as Hex32) !== undefined;
+    if (chain instanceof EvmSettlement) return { ...dealFacts(log, (id) => chain.finality(id as Hex32) ?? undefined, window, tagged), journalEntries: log.length, liveJudges: await this.panel.budget.on(day) };
     const ids = [...new Set(log.flatMap((e) => (e.type === 'commitment.offered' && e.commitmentId ? [e.commitmentId] : [])))];
     const views = new Map(await Promise.all(ids.map(async (id) => [id, await chain.state(id)] as const)));
     const finality = (id: string) => {
       const v = views.get(id as Hex32);
       return v ? { settledAt: v.settledAt ?? null, finalAt: v.finalAt ?? null } : undefined;
     };
-    return { ...dealFacts(log, finality, window), journalEntries: chain.journalLength(), liveJudges: await this.panel.budget.on(day) };
+    return { ...dealFacts(log, finality, window, tagged), journalEntries: chain.journalLength(), liveJudges: await this.panel.budget.on(day) };
   };
 
   secretsForTest(): string[] {
@@ -1828,6 +1851,7 @@ function grantFrom(w: {
   maxAmount: bigint;
   windowSec: number;
   perClient: number;
+  taggedGrantsPerDay: number;
   secret: string;
   now: () => number;
   live?: LiveWorld;
@@ -1836,7 +1860,7 @@ function grantFrom(w: {
   let counting: Promise<unknown> = Promise.resolve();
   const granting = new Set<string>();
   let today = { day: '', minted: 0 };
-  return async (address, { client, amount = w.amount, paymentAddress = address }): Promise<FaucetOutcome> => {
+  return async (address, { client, amount = w.amount, paymentAddress = address, tag }): Promise<FaucetOutcome> => {
     if (amount > w.maxAmount) return { ok: false, problem: problem('invalid_terms', `amount ${amount} is above this faucet's cap of ${w.maxAmount} base units a grant (${tokenText(w.maxAmount.toString(), w.symbol)}; demo.faucet.maxGrant in discovery)`), field: 'amount' };
     const now = w.now();
     const windowMs = w.windowSec * 1000;
@@ -1849,8 +1873,13 @@ function grantFrom(w: {
       if (!c || now - c.start >= windowMs) c = { start: now, count: 0 };
       if (c.count >= w.perClient) return { ok: false, problem: problem('rate_limited', 'too many faucet grants from this client; retry later'), retryAfterSec: retryAfterSec(c.start + windowMs) };
       if (granting.has(address)) return { ok: false, problem: problem('rate_limited', `a grant to ${address} is in progress; one grant per address per window`), retryAfterSec: retryAfterSec(now + 15_000) };
+      const taggedDay = `fgt:${new Date(now).toISOString().slice(0, 10)}`;
+      const taggedSoFar = tag === undefined ? 0 : ((await w.storage.get<number>(taggedDay)) ?? 0);
+      if (tag !== undefined && taggedSoFar >= w.taggedGrantsPerDay) {
+        return { ok: false, problem: problem('rate_limited', `the faucet's ${w.taggedGrantsPerDay} grants for tagged requests today (UTC) are used (tags.limits in discovery); retry after 00:00 UTC. Untagged grants are not counted here`), retryAfterSec: secondsToUtcMidnight(now) };
+      }
       c.count++;
-      await w.storage.put({ [clientKey]: c });
+      await w.storage.put({ [clientKey]: c, ...(tag === undefined ? {} : { [taggedDay]: taggedSoFar + 1 }) });
       granting.add(address);
       if (now - prunedAt >= windowMs) {
         prunedAt = now;
@@ -1867,13 +1896,13 @@ function grantFrom(w: {
     const refused = await step;
     if (refused) return refused;
     try {
-      return await grant(address, paymentAddress, amount, now, windowMs, retryAfterSec);
+      return await grant(address, paymentAddress, amount, now, windowMs, retryAfterSec, tag !== undefined);
     } finally {
       granting.delete(address);
     }
   };
 
-  async function grant(address: Address, payTo: Address, amount: bigint, now: number, windowMs: number, retryAfterSec: (at: number) => number): Promise<FaucetOutcome> {
+  async function grant(address: Address, payTo: Address, amount: bigint, now: number, windowMs: number, retryAfterSec: (at: number) => number, tagged: boolean): Promise<FaucetOutcome> {
     const scope = rebindToken(wideScope(['buyer', 'seller'], wholeSecond(now + 30 * 86_400_000)), TOKEN, w.token);
     const mandate = await mandateFor({ name: `${w.principal.label}`, key: w.principal.privateKey, address: w.principal.address }, address, w.club.id, scope, wholeSecond(now), w.domain);
     const p = await w.ledger.admit(mandate);
@@ -1882,7 +1911,8 @@ function grantFrom(w: {
     const held = BigInt((await w.ledger.balances([payTo]))[payTo]?.amount ?? '0');
     if (!w.live || held < amount) {
       const day = `fm:${new Date(now).toISOString().slice(0, 10)}`;
-      if (w.live) {
+      const counted = w.live !== undefined && !tagged;
+      if (counted) {
         if (today.day !== day) {
           const stored = (await w.storage.get<number>(day)) ?? 0;
           if (today.day !== day) today = { day, minted: stored };
@@ -1890,7 +1920,7 @@ function grantFrom(w: {
         if (today.minted >= FAUCET_MINTS_PER_DAY) return { ok: false, problem: problem('rate_limited', `the faucet's ${FAUCET_MINTS_PER_DAY} mints for today (UTC) are spent; ${w.symbol} on this chain is open-mint, so you can also mint it yourself`), retryAfterSec: retryAfterSec(Date.parse(`${day.slice(3)}T00:00:00Z`) + 86_400_000) };
         today.minted++;
       }
-      await w.storage.put({ [`fa:${address}`]: now, ...(w.live ? { [day]: today.minted } : {}) });
+      await w.storage.put({ [`fa:${address}`]: now, ...(counted ? { [day]: today.minted } : {}) });
       try {
         tx = (await w.ledger.grant(payTo, amount)).tx;
       } catch (e) {

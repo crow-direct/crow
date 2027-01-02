@@ -1,4 +1,4 @@
-import { button, dialog } from './brand/kit.mjs';
+import { button, dialog } from './kit.mjs';
 
 export const JOIN_URL = 'https://join.crow.direct/early-access';
 

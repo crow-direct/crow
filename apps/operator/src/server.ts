@@ -62,6 +62,7 @@ import { tokenRefusal, type AcceptedToken } from './token.js';
 import { amountText, operatorFeeText, prepare, PrepareError, refusedCheckNotices, turnNotices, type Erc3009Signing, type PrepareContext } from './prepare.js';
 import { firstStored, MAX_REGISTRATION_BYTES, register, RegistrationError, type StoredRegistration } from './registrations.js';
 import { IdempotencyStore, fingerprint, type Gone, type StoredResponse } from './idempotency.js';
+import { parseTag, TAG_HEADER, type DealTags } from './tags.js';
 import { readerOf, type Reader } from './read-auth.js';
 import { deliveryIn } from './delivery-reader.js';
 import { checkRequest, INBOX_LIMITS, InboxError, isListTokenHeader, listViewer, newRow, type InboxLimits, type InboxStore, type StoredRequest } from './inbox.js';
@@ -110,6 +111,7 @@ export interface LogEntry {
   problem?: ApiProblemType;
   ms: number;
   traceparent?: string;
+  tag?: string;
 }
 
 export interface InternalFailure {
@@ -123,7 +125,7 @@ export interface InternalFailure {
 const RETRY_UNSENT_SEC = 5;
 
 export type QuotaSubject = { client: string } & (
-  | { kind: 'relay'; idempotencyKey: string; path: string; body: unknown; op: Operation }
+  | { kind: 'relay'; idempotencyKey: string; path: string; body: unknown; op: Operation; tag?: string }
   | { kind: 'ciphertext'; id: Sha256; bytes: number }
   | { kind: 'request'; id: Hex32; bytes: number }
   | { kind: 'verdict'; what: 'terms' | 'work' }
@@ -165,6 +167,9 @@ export interface OperatorOptions {
   chainLagSec?: () => number | null;
   feedback?: FeedbackOptions;
   dealKeys?: (commitmentId: Hex32) => Promise<readonly DealKey[]>;
+  tags?: DealTags;
+  tagRate?: { reads: number; writes: number };
+  tagLimits?: Readonly<Record<string, unknown>>;
   dropResponses?: boolean;
   now?: () => number;
 }
@@ -506,6 +511,7 @@ export class Operator {
     res.setHeader('Holdback-Schema-Version', SCHEMA_VERSION);
     res.on('finish', () => {
       const tp = req.headers['traceparent'];
+      const label = this.trafficLabel(ctx);
       this.o.log?.({
         requestId,
         method: ctx.method,
@@ -515,6 +521,7 @@ export class Operator {
         ...(ctx.problem ? { problem: ctx.problem } : {}),
         ms: this.now() - started,
         ...(typeof tp === 'string' ? { traceparent: tp } : {}),
+        ...(label ? { tag: label } : {}),
       });
     });
     this.route(ctx).catch((e: unknown) => {
@@ -570,6 +577,124 @@ export class Operator {
 
   private client(ctx: Ctx): string {
     return ctx.req.socket.remoteAddress ?? 'unknown';
+  }
+
+  private trafficLabel(ctx: Ctx): string | undefined {
+    const tags = this.o.tags;
+    if (!tags) return undefined;
+    const sent = ctx.req.headers[TAG_HEADER.toLowerCase()];
+    const named = typeof sent === 'string' ? parseTag(sent, tags.labels) : undefined;
+    if (named !== undefined && typeof named !== 'string') return named.label;
+    const s = ctx.segments;
+    return s[1] === 'commitments' && isHex32(s[2]) ? tags.of(s[2])?.split(':')[0] : undefined;
+  }
+
+  private tagBudget(ctx: Ctx): void {
+    const rate = this.o.tagRate;
+    const window = this.o.rateLimit;
+    if (!rate || !window) return;
+    const label = this.trafficLabel(ctx);
+    if (!label) return;
+    const read = ctx.method === 'GET' || ctx.segments[1] === 'prepare';
+    const key = ctx.req.headers['idempotency-key'];
+    if (!read && typeof key === 'string' && !ctx.url.searchParams.has('validateOnly') && this.idempotency.has(key)) return;
+    const budget = read ? rate.reads : rate.writes;
+    const w = this.window(`t:${read ? 'r' : 'w'}:${label}`);
+    if (w.count >= budget) {
+      const retryAfterSec = Math.max(1, Math.ceil((w.start + window.windowMs - this.now()) / 1000));
+      fail('rate_limited', `requests that name the tag label ${label}, or act on a deal tagged with it, share ${budget} ${read ? 'reads' : 'writes'} per ${Math.round(window.windowMs / 1000)} s at this node across all clients (tags.limits in discovery), and they are used; retry later. Untagged requests are not counted here`, { retryAfterSec });
+    }
+    w.count++;
+  }
+
+  private sentTag(ctx: Ctx): string | undefined {
+    const sent = ctx.req.headers[TAG_HEADER.toLowerCase()];
+    if (sent === undefined) return undefined;
+    const tags = this.o.tags ?? fail('invalid_terms', `this node keeps no deal tags, so it takes no ${TAG_HEADER} header; a node that does lists "tags" in /.well-known/holdback.json`, { field: TAG_HEADER });
+    if (typeof sent !== 'string') return fail('invalid_terms', `send one ${TAG_HEADER} header`, { field: TAG_HEADER });
+    const tag = parseTag(sent, tags!.labels);
+    if (typeof tag === 'string') fail('invalid_terms', tag, { field: TAG_HEADER });
+    return sent;
+  }
+
+  private tagOf(id: string | undefined): { tag?: string } {
+    const tag = isHex32(id) ? this.o.tags?.of(id) : undefined;
+    return tag ? { tag } : {};
+  }
+
+  private tagHeader(id: string | undefined): Record<string, string> {
+    const { tag } = this.tagOf(id);
+    return tag ? { [TAG_HEADER.toLowerCase()]: tag } : {};
+  }
+
+  private refuseTagAsId(id: string | undefined): void {
+    const tags = this.o.tags;
+    if (!tags || id === undefined) return;
+    let named = id;
+    try {
+      named = decodeURIComponent(id);
+    } catch {
+      return;
+    }
+    if (typeof parseTag(named, tags.labels) === 'string') return;
+    fail('invalid_terms', `${named} is a tag, not a commitment ID (0x and 64 hex characters); find the deal it names with GET /v1/commitments?tag=${named}`, { field: 'commitmentId' });
+  }
+
+  private tagFilter(q: URLSearchParams): (id: Hex32) => boolean {
+    const tags = this.o.tags;
+    const asked = q.getAll('tag');
+    if (asked.length === 0) return (id) => tags?.of(id) === undefined;
+    if (!tags) return fail('invalid_terms', 'this node keeps no deal tags, so its list takes no tag; a node that does lists "tags" in /.well-known/holdback.json', { field: 'tag' });
+    if (asked.length > 1) fail('invalid_terms', 'tag is given once: a label, a label with a reference, or * for every tagged deal', { field: 'tag' });
+    const want = asked[0]!;
+    if (want === '*') return (id) => tags.of(id) !== undefined;
+    const tag = parseTag(want, tags.labels);
+    if (typeof tag === 'string') return fail('invalid_terms', `${tag}; or * for every tagged deal`, { field: 'tag' });
+    if (tag.ref !== undefined) return (id) => tags.dealOf(want) === id;
+    return (id) => tags.of(id) === want || tags.of(id)?.startsWith(`${want}:`) === true;
+  }
+
+  private refuseOtherTag(ctx: Ctx, id: Hex32): void {
+    const sent = ctx.req.headers[TAG_HEADER.toLowerCase()];
+    const tags = this.o.tags;
+    if (typeof sent !== 'string' || !tags) return;
+    const has = tags.of(id);
+    if (has === sent || (has !== undefined && !sent.includes(':') && has.startsWith(`${sent}:`))) return;
+    fail('invalid_terms', `commitment ${id} ${has ? `carries the tag ${has}` : 'has no tag'}, and this request names ${sent}; send the deal's own tag, its label alone, or no ${TAG_HEADER} header`, { field: TAG_HEADER });
+  }
+
+  private async tagRefusal(id: Hex32, tag: string | undefined, c?: AnyCommitment): Promise<'posted' | null> {
+    const tags = this.o.tags;
+    if (!tags) return null;
+    if (tag !== undefined && c !== undefined && tags.seatsPanel?.(c)) {
+      const t = c as { privateTerms?: unknown; acceptance?: { rubric?: { criteria?: unknown[] } } };
+      const why = t.privateTerms !== undefined ? 'are sealed' : (t.acceptance?.rubric?.criteria?.length ?? 0) > 0 ? 'carry a rubric' : 'carry a check that is not required, and a delivery that fails it goes to the panel';
+      fail('relay_refused', `this node relays a tagged deal only when no judge panel can sit on it: public terms with an empty rubric whose checks are all required. These terms ${why}. Post them without ${TAG_HEADER}, or offer checks-only terms whose checks are all required`);
+    }
+    if ((await this.o.settlement.state(id, { balances: false })) !== null) {
+      const has = tags.of(id);
+      if (tag !== undefined && tag !== has) fail('invalid_terms', `commitment ${id} was first posted ${has ? `with the tag ${has}` : 'with no tag'}; the first post of a deal sets its tag, and nothing changes it later`, { field: TAG_HEADER });
+      return 'posted';
+    }
+    const other = tag === undefined ? undefined : tags.dealOf(tag);
+    if (other && other !== id) fail('invalid_terms', `${tag} already names commitment ${other}; one tag reference names one deal, so choose a new reference`, { field: TAG_HEADER });
+    return null;
+  }
+
+  private async firstPost(op: Operation, tag: string | undefined, run: () => Promise<StoredResponse>): Promise<StoredResponse> {
+    const tags = this.o.tags;
+    if (!tags || (op.kind !== 'offer' && op.kind !== 'hold')) return run();
+    const id = op.commitment.id;
+    return tags.firstPost(id, async () => {
+      if ((await this.tagRefusal(id, tag, op.commitment)) === 'posted') return run();
+      if (tag === undefined) await tags.unset(id);
+      else await tags.set(id, tag);
+      try {
+        return await run();
+      } finally {
+        if (tag !== undefined && (await this.o.settlement.state(id, { balances: false }).catch(() => undefined)) === null) await tags.unset(id).catch(() => undefined);
+      }
+    });
   }
 
   private async noticesFor(about: NoticeSubject): Promise<{ notices?: string[] }> {
@@ -636,6 +761,7 @@ export class Operator {
     const path = ctx.url.pathname;
     if (method === 'GET' && (path === '/.well-known/holdback.json' || path === '/')) return this.send(ctx, this.ok(await this.discovery()));
     if (method === 'GET' && path === '/llms.txt') return this.send(ctx, { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8' }, body: llmsTxt(this.baseUrl, this.o.notes) });
+    this.tagBudget(ctx);
     const planned = plannedRoute(method, path);
     if (planned) {
       this.throttle(`r:${this.client(ctx)}`, this.o.rateLimit?.reads ?? 0);
@@ -651,9 +777,10 @@ export class Operator {
     if (method !== 'GET') fail('not_found', `no route ${method} ${path}`);
     this.throttle(`r:${this.client(ctx)}`, this.o.rateLimit?.reads ?? 0);
     if (s.length === 2 && s[1] === 'events') return this.stream(ctx);
+    if (s[1] === 'commitments') this.sentTag(ctx);
     const body = await this.read(ctx);
     const link = s[1] === 'commitments' && s.length === 3 ? { link: `</v1/commitments/${s[2]}/terms>; rel="terms"` } : {};
-    return this.send(ctx, this.ok(body, link));
+    return this.send(ctx, this.ok(body, { ...link, ...(s[1] === 'commitments' ? this.tagHeader(s[2]) : {}) }));
   }
 
   private async write(ctx: Ctx): Promise<void> {
@@ -663,18 +790,22 @@ export class Operator {
     if (!known) this.throttle(client, budget);
     const s = ctx.segments;
     const raw = await this.countedIfRefused(known, client, budget, () => this.body(ctx, s.join('/') === 'v1/adjudicators' ? MAX_REGISTRATION_BYTES : MAX_BODY_BYTES));
-    if (known && this.replayed(ctx, raw)) return;
+    const sent = ctx.req.headers[TAG_HEADER.toLowerCase()];
+    const posted = sent !== undefined && (s.join('/') === 'v1/commitments' || s.join('/') === 'v1/holds') ? { tag: sent, body: raw } : raw;
+    if (known && this.replayed(ctx, posted)) return;
     if (known) this.throttle(client, budget);
+    const tag = this.sentTag(ctx);
     const dryRun = validateOnly(ctx.url.searchParams);
     if (s.join('/') === 'v1/faucet') {
       if (dryRun) fail('invalid_terms', 'the faucet has no dry run', { field: 'validateOnly' });
-      return this.idempotent(ctx, raw, () => this.faucet(ctx, raw));
+      return this.idempotent(ctx, raw, () => this.faucet(ctx, raw, tag));
     }
     if (s.join('/') === 'v1/adjudicators') return this.registerAdjudicator(ctx, raw, dryRun);
     if (s.length === 4 && s[1] === 'commitments' && s[3] === 'disclosure') {
       if (dryRun) fail('invalid_terms', 'disclosure has no dry run', { field: 'validateOnly' });
       return this.idempotent(ctx, raw, () => this.disclose(s[2]!, raw), isHex32(s[2]) ? s[2] : undefined);
     }
+    if (s[1] === 'commitments' && s.length >= 4 && !isHex32(s[2])) this.refuseTagAsId(s[2]);
     if (s.length === 4 && s[1] === 'commitments' && s[3] === 'appeals') return this.refusePartyAppeal(ctx, s[2] as Hex32, raw, dryRun, budget);
     const parsedOp = operationOf(s, raw);
     if (!parsedOp.ok) refusal(parsedOp.error);
@@ -682,10 +813,14 @@ export class Operator {
     ctx.unsent = true;
     if ((op.kind === 'offer' || op.kind === 'hold') && (op.commitment as { id?: unknown }).id === undefined) fail('invalid_terms', MISSING_ID, { field: 'id' });
     checkShape(dryRun ? placeholderSigned(op) : op);
+    if (op.kind !== 'offer' && op.kind !== 'hold' && tag !== undefined && (await this.o.settlement.state(commitmentIdOf(op), { balances: false })) !== null) this.refuseOtherTag(ctx, commitmentIdOf(op));
     if (op.kind === 'settle' && op.delivery) await this.lateDeliveryRule(op.message, op.delivery);
     if (op.kind === 'offer' || op.kind === 'hold') {
       const otherToken = tokenRefusal(this.o.token, op.commitment, op.kind === 'hold' ? 'commitment.' : '');
       if (otherToken) fail(otherToken.type, otherToken.detail, { field: otherToken.field! });
+    }
+    if ((op.kind === 'offer' || op.kind === 'hold') && tag !== undefined && isTake(op.commitment)) {
+      fail('invalid_terms', `a take of a standing offer carries no tag: its buyer posts it, and the seller, who signed the offer for any buyer, did not choose one. Post the take without ${TAG_HEADER}`, { field: TAG_HEADER });
     }
     if ((op.kind === 'offer' || op.kind === 'hold') && isTake(op.commitment)) await this.takeRule(op.commitment, op.kind === 'offer', dryRun);
     const signer = signerOf(op);
@@ -695,14 +830,16 @@ export class Operator {
     if (refused) fail(refused.type, refused.detail);
     if (dryRun) {
       await this.refuseUnstoredDelivery(op);
+      if (op.kind === 'offer' || op.kind === 'hold') await this.tagRefusal(op.commitment.id, tag, op.commitment);
       return this.send(ctx, await this.dryRun(op));
     }
-    return this.idempotent(ctx, raw, async (idempotencyKey) => {
+    return this.idempotent(ctx, posted, async (idempotencyKey) => {
       await this.refuseUnstoredDelivery(op);
       await this.chargeFee(op);
       const notices = await this.turnNoticesFor(op);
-      const subject: QuotaSubject = { client: this.client(ctx), kind: 'relay', idempotencyKey, path: ctx.url.pathname, body: raw, op };
-      const r = await this.withinQuota(subject, () => this.relay(ctx, op, notices));
+      const dealTag = this.o.tags?.of(commitmentIdOf(op)) ?? (op.kind === 'offer' || op.kind === 'hold' ? tag : undefined);
+      const subject: QuotaSubject = { client: this.client(ctx), kind: 'relay', idempotencyKey, path: ctx.url.pathname, body: raw, op, ...(dealTag ? { tag: dealTag } : {}) };
+      const r = await this.withinQuota(subject, () => this.firstPost(op, tag, () => this.relay(ctx, op, notices)));
       if (r.status < 300 && signerBucket) this.transfer(client, signerBucket);
       return r;
     }, undefined, commitmentIdOf(op));
@@ -967,13 +1104,14 @@ export class Operator {
     for (const [i, sub] of subs.entries()) {
       ctx.unsent = false;
       const r = await this.o.settlement.submit(sub, { idempotencyKey: keys[i]!, via: this.o.operatorId });
-      if (!r.ok) return this.problemResponse(ctx, await this.refusalOf(op, r.problem));
+      if (!r.ok) return this.problemResponse(ctx, await this.refusalOf(op, r.problem), this.tagHeader(commitmentIdOf(op)));
       last = r;
     }
     const event = last!.events.at(-1);
     const receipt = event ? await this.receiptFor(event) : undefined;
     const notices = [...before, ...((await this.noticesFor({ kind: 'write', op })).notices ?? [])];
-    return this.ok({ ...wholeSeconds(last!.state), ...(receipt ? { receipt } : {}), ...(notices.length ? { notices } : {}) });
+    const id = commitmentIdOf(op);
+    return this.ok({ ...wholeSeconds(last!.state), ...this.tagOf(id), ...(receipt ? { receipt } : {}), ...(notices.length ? { notices } : {}) }, this.tagHeader(id));
   }
 
   private async dryRun(op: Operation): Promise<StoredResponse> {
@@ -1089,7 +1227,7 @@ export class Operator {
     return { ...e, payload: { termsHash: p.termsHash, projection: this.projection(c) } as unknown as SettlementEvent['payload'] };
   }
 
-  private async faucet(ctx: Ctx, raw: unknown): Promise<StoredResponse> {
+  private async faucet(ctx: Ctx, raw: unknown, tag?: string): Promise<StoredResponse> {
     const faucet = this.o.registry.faucet ?? fail('not_found', 'this node has no faucet: it does not serve a test network');
     const b = (raw && typeof raw === 'object' ? raw : {}) as { address?: unknown; amount?: unknown; paymentAddress?: unknown };
     if (!isAddress(b.address as string)) fail('invalid_terms', 'the faucet takes {"address": "0x<40 hex>"}: your own address; make your own keys', { field: 'address' });
@@ -1097,7 +1235,7 @@ export class Operator {
     if (b.paymentAddress !== undefined && !isAddress(b.paymentAddress as string)) fail('invalid_terms', 'paymentAddress, when given, is the address that funds your holds ("0x<40 hex>"): the faucet sends the tokens there and the mandate to address', { field: 'paymentAddress' });
     const address = lc(b.address as string) as Address;
     const paymentAddress = b.paymentAddress === undefined ? undefined : (lc(b.paymentAddress as string) as Address);
-    const r = await faucet(address, { ...(typeof b.amount === 'string' ? { amount: BigInt(b.amount) } : {}), ...(paymentAddress ? { paymentAddress } : {}), client: this.client(ctx) });
+    const r = await faucet(address, { ...(typeof b.amount === 'string' ? { amount: BigInt(b.amount) } : {}), ...(paymentAddress ? { paymentAddress } : {}), client: this.client(ctx), ...(tag ? { tag } : {}) });
     if (!r.ok) fail(r.problem.type, r.problem.detail, { ...(r.retryAfterSec !== undefined ? { retryAfterSec: r.retryAfterSec } : {}), ...(r.field !== undefined ? { field: r.field } : {}) });
     return this.ok({ address, ...(paymentAddress ? { paymentAddress } : {}), ...(r as Extract<typeof r, { ok: true }>).grant });
   }
@@ -1351,13 +1489,15 @@ export class Operator {
     if (s[1] === 'commitments' && s.length === 2) return this.commitments(q);
     if (s[1] === 'commitments' && s.length >= 3) {
       const id = s[2];
+      if (!isHex32(id)) this.refuseTagAsId(id);
       if (!isHex32(id)) fail('not_found', `no commitment ${id}`);
       await this.sync();
       const entry = this.index.get(id as Hex32);
       if (!entry) fail('not_found', `no commitment ${id}`);
+      this.refuseOtherTag(ctx, id as Hex32);
       if (s.length === 3) {
         const state = (await this.o.settlement.state(id as Hex32)) ?? fail('not_found', `no commitment ${id}`);
-        return { ...wholeSeconds(state), ...(await this.noticesFor({ kind: 'state', commitmentId: id as Hex32 })) };
+        return { ...wholeSeconds(state), ...this.tagOf(id), ...(await this.noticesFor({ kind: 'state', commitmentId: id as Hex32 })) };
       }
       const terms = (await this.prepareContext().commitment(id as Hex32))!;
       const reader = hidesBodies(terms) ? await this.readerFor(ctx, terms) : ({ kind: 'party' } as const);
@@ -1432,8 +1572,9 @@ export class Operator {
       if (role === 'adjudicator') return e.adjudicators.includes(p);
       return e.buyer === p || e.seller === p || e.adjudicators.includes(p);
     };
+    const shown = this.tagFilter(q);
     const { limit, below } = pageWindow(q);
-    const candidates = [...this.index].filter(([, e]) => e.offeredSeq < below && matches(e)).sort(([, a], [, b]) => b.offeredSeq - a.offeredSeq);
+    const candidates = [...this.index].filter(([id, e]) => e.offeredSeq < below && matches(e) && shown(id)).sort(([, a], [, b]) => b.offeredSeq - a.offeredSeq);
     const rows: Array<{ seq: number; view: CommitmentStateView }> = [];
     for (const [id, e] of candidates) {
       const view = await this.o.settlement.state(id, { balances: false });
@@ -1441,7 +1582,7 @@ export class Operator {
       if (rows.length > limit) break;
     }
     const page = rows.slice(0, limit);
-    return { items: page.map((r) => wholeSeconds(r.view)), nextCursor: rows.length > limit ? encodeCursor(page.at(-1)!.seq) : null };
+    return { items: page.map((r) => ({ ...wholeSeconds(r.view), ...this.tagOf(r.view.commitmentId) })), nextCursor: rows.length > limit ? encodeCursor(page.at(-1)!.seq) : null };
   }
 
   private async discovery(): Promise<Record<string, unknown>> {
@@ -1464,10 +1605,17 @@ export class Operator {
       ...(this.desk ? { feedback: this.desk.discovery() } : {}),
       ...(this.o.registry.defaultAdjudicators ? { defaultAdjudicators: { ...this.o.registry.defaultAdjudicators } } : {}),
       ...(this.o.token ? { token: { ...this.o.token } } : {}),
+      ...(this.o.tags ? { tags: { header: TAG_HEADER, labels: [...this.o.tags.labels], ...this.tagLimits(windowSec) } } : {}),
       ...(this.o.demo ? { demo: await this.o.demo() } : {}),
       ...(this.o.verdicts ? { signedVerdicts: await this.o.verdicts.discovery() } : {}),
       ...(this.o.notes ? { notes: [...this.o.notes] } : {}),
     };
+  }
+
+  private tagLimits(windowSec: number): { limits?: Record<string, unknown> } {
+    const rate = this.o.rateLimit ? this.o.tagRate : undefined;
+    const limits = { ...(rate ? { reads: { limit: rate.reads, windowSec }, writes: { limit: rate.writes, windowSec } } : {}), ...this.o.tagLimits, ...(this.o.tags?.checksOnly ? { checksOnly: true } : {}) };
+    return Object.keys(limits).length ? { limits } : {};
   }
 
   async status(): Promise<OperatorStatus> {

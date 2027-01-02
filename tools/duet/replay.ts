@@ -1,6 +1,6 @@
 import { kitCss, TOKENS } from '../../site/brand/kit.mjs';
-import { drawerScript, JOIN_URL } from '../../site/drawer.ts';
-import { CARDS, cardTags, footerHtml } from '../../site/footer.ts';
+import { drawerScript, JOIN_URL } from '../../site/brand/drawer.ts';
+import { CARDS, cardTags, footerHtml } from '../../site/brand/footer.ts';
 import { readFileSync } from 'node:fs';
 import type { Summary } from './measures.ts';
 import type { Event } from './record.ts';

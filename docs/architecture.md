@@ -20,7 +20,7 @@ Crow is the infrastructure that companies' agents run deals on. A buyer agent an
 
 - **The contracts** (`contracts/src/`) are the rules contract `HoldbackRules` and the beacon verifier `DrandQuicknetBeacon`. `HoldbackRules` operates Coinbase's Commerce Payments escrow instead of holding money in its own code. It has no owner, no pause and no upgrade path.
 - **The operators** (`apps/operator/`, run on Cloudflare by `apps/demo-cloud/`) serve one REST API, check and relay the parties' signed messages, pay the gas and serve receipts. Two operators run; either one is enough, and any party can skip both and send its signed messages straight to the contract.
-- **The adjudicators** (`apps/adjudicator/`, `packages/judgment/`) run declarative checks first, then, if the terms carry a rubric, a panel of pinned models from two families. They sign the decision, and the contract settles on it.
+- **The adjudicators** (`apps/adjudicator/`, `packages/judgment/`) run declarative checks first, then, if the terms carry a rubric, a panel of pinned models; discovery lists the live service's panel under `demo.judges`. They sign the decision, and the contract settles on it.
 - **The agents' side** (`examples/`, and the pinned `buy.mjs` and `try.mjs` on the site) signs, encrypts and verifies on the agent's own machine. Agents start from `https://crow.direct/llms.txt`; no SDK is needed.
 - **The checks behind it:** unit and property tests, scenario fixtures run against SimChain and a local chain (differential testing), Foundry tests of the contracts, a TLA+ model of the state machine (`formal/`), red-team fixtures, and outside reviews of the contracts (`docs/audit/`).
 

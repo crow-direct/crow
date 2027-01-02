@@ -4,7 +4,7 @@ import { Deal, SIM_CHAIN_ID, SimChain, simActor, simCast, simClub, simGenesis, t
 import { keccak256, stringToBytes } from "viem";
 import { privateKeyToAccount } from 'viem/accounts';
 import { afterEach, describe, expect, it } from 'vitest';
-import { simRegistry, startOperator, type OperatorOptions, type RunningOperator } from './index.js';
+import { DealTags, simRegistry, startOperator, TAG_HEADER, type OperatorOptions, type RunningOperator } from './index.js';
 import { refuseParties } from './policy.js';
 
 const START = '2026-11-01T09:00:00Z';
@@ -52,6 +52,18 @@ describe("an operator's rules for a take of a standing offer (T-549)", () => {
     const op = await w.operator('op-1');
     const r = await w.post(op, await w.take(w.cast.buyer, 'one'));
     expect(r.status, JSON.stringify(r.body)).toBeLessThan(300);
+  });
+
+  it('refuses a tag on a take, which its buyer posts and its seller did not choose, and relays the same take untagged', async () => {
+    const w = await world();
+    const tags = new DealTags({ labels: ['gameplay'] });
+    const op = await w.operator('op-1', { tags });
+    const take = await w.take(w.cast.buyer, 'tagged');
+    const tagged = await fetch(`${op.url}/v1/commitments`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'take-tagged', [TAG_HEADER]: 'gameplay:m-7k2q9x4d1c' }, body: JSON.stringify(take) });
+    expect([tagged.status, ((await tagged.json()) as { field?: string }).field]).toEqual([400, TAG_HEADER]);
+    expect(await w.chain.state(take.id)).toBeNull();
+    expect((await w.post(op, take)).status).toBeLessThan(300);
+    expect(tags.of(take.id)).toBeUndefined();
   });
 
   it('attack.take-flood-spends-seller-budget: takes are charged to their buyers, so the seller still writes after a flood', async () => {
