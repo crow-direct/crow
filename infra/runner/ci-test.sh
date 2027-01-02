@@ -37,7 +37,8 @@ setInterval(() => {}, 1 << 30);
 EOF
 tar -C "$work/app" -cf "$IN/slack-app.tar" .
 echo stub > "$IN/slack-app-commit"
-echo '{"teamId":"T0TEST","channels":["C0TEST"],"requesters":["U0TEST"],"approvers":["U0TEST"],"folder":"/srv/crow/agent","runner":["sudo","-n","-u","crow-runner","/usr/local/lib/crow/procure.sh"]}' > "$IN/slack-config.json"
+echo '{"teamId":"T0TEST","channels":["C0TEST"],"requesters":["U0TEST"],"approvers":["U0TEST"],"folder":"/srv/crow/agent","runner":["sudo","-n","-u","crow-runner","/usr/local/lib/crow/procure.sh"],"owner":{"dir":"/srv/crow/agents/owner","owners":["U0TEST"],"command":["sudo","-n","-u","crow-runner","/usr/local/lib/crow/owner.sh"],"wallets":["0x0000000000000000000000000000000000000004"]}}' > "$IN/slack-config.json"
+cp "$IN/slack-config.json" "$work/slack-config.json"
 printf '{"version":1,"agent":"0x0000000000000000000000000000000000000001","vault":"0x0000000000000000000000000000000000000002","module":"0x0000000000000000000000000000000000000003","chainId":11155111,"rpc":"https://ethereum-sepolia-rpc.publicnode.com","operators":["https://api.crow.direct"],"buyer":{"vendor":"anthropic","model":"claude-opus-5-5"},"classifier":{"vendor":"deepseek","model":"deepseek-v4-pro"},"vaultClient":{"dir":"/Users/someone/vault-client","commit":"%s"}}\n' "$VAULT_COMMIT" > "$work/agent/agent.json"
 echo '{"version":1,"vendors":[],"tasks":[]}' > "$work/agent/rules.json"
 tar -C "$work/agent" -cf "$IN/agent.tar" .
@@ -119,6 +120,7 @@ printf '[Service]\nExecStart=/bin/sleep infinity\n[Install]\nWantedBy=multi-user
 systemctl daemon-reload
 systemctl enable --now --quiet crow-procure-resume.service
 touch /var/tmp/crow-op-fail-once
+[ -z "$(ls -A "$IN")" ] || fail "the first install left its uploads behind"
 bash -s -- --holdback "$sha" < "$HERE/install.sh" | tee "$work/install2.log"
 [ ! -e /etc/systemd/system/crow-procure-resume.service ] || fail "install left the single resume unit of an older server"
 [ "$(systemctl is-active crow-procure-resume.service || true)" != active ] || fail "the single resume unit of an older server still runs after install"
@@ -128,6 +130,11 @@ for u in crow-secrets crow-slack; do [ "$(systemctl is-active "$u")" = active ] 
 journalctl -u crow-secrets --no-pager -o cat | grep -q 'trying again in 10 s' || fail "the loader did not try again after a failed read"
 grep -q "Crow's Slack app is connected to Slack" "$work/install2.log" || fail "install did not wait for the Slack app's socket"
 ok "a failed first read is retried, and install waits until the Slack app is connected"
+cmp "$work/slack-config.json" /etc/crow/slack-config.json || fail "an install with no upload changed the Slack settings"
+grep -q 0x0000000000000000000000000000000000000004 /srv/crow/agents/owner/owner.json || fail "an install with no upload dropped the registered owner"
+[ -f /srv/crow/vault-client/out/Probe.sol/Probe.json ] || fail "an install with no upload dropped the vault client build"
+[ -f /srv/crow/agents/owner/staged/with-lab.json ] || fail "an install with no upload dropped the staged rules"
+ok "an install with no upload keeps the server's Slack settings, vault changes included, its vault client build and its staged rules"
 
 [ "$(stat -c '%U %a' /run/crow/slack.env)" = "root 400" ] || fail "slack.env is not root 0400"
 [ "$(stat -c '%U %a' /run/crow/runner/runner.env)" = "crow-runner 400" ] || fail "runner.env is not crow-runner 0400"

@@ -60,13 +60,30 @@ export function templateOf(terms) {
   return criteria.length ? 'rubric' : 'checks-only';
 }
 
-export function fundedDealsIn(events) {
+export function fundedDealsIn(events, tagged = new Set()) {
   const ids = new Set();
-  for (const e of events) if (e.type === 'hold.funded' && typeof e.commitmentId === 'string' && HEX32.test(e.commitmentId)) ids.add(e.commitmentId.toLowerCase());
+  for (const e of events) if (e.type === 'hold.funded' && typeof e.commitmentId === 'string' && HEX32.test(e.commitmentId) && !tagged.has(e.commitmentId.toLowerCase())) ids.add(e.commitmentId.toLowerCase());
   return ids.size;
 }
 
-export function buildDealTiming({ events, blockTimes, crow, nowMs, readFrom = 0, complete = true, windowDays = WINDOW_DAYS, cap = CAP }) {
+export async function readTaggedDeals(sources, node, discovery, { maxPages = 50 } = {}) {
+  const ids = new Set();
+  const known = Boolean(discovery) && typeof discovery === 'object';
+  if (known && !discovery.tags) return { ids, read: true };
+  let cursor = null;
+  for (let page = 0; page < maxPages; page++) {
+    const body = await sources.json('tagged-deals', `${node}/v1/commitments?tag=*&limit=200${cursor === null ? '' : `&cursor=${cursor}`}`);
+    const items = body?.items;
+    if (!Array.isArray(items) || items.some((x) => typeof x?.commitmentId !== 'string' || !HEX32.test(x.commitmentId) || typeof x.tag !== 'string')) return { ids, read: false };
+    for (const x of items) ids.add(x.commitmentId.toLowerCase());
+    if (body.nextCursor === null) return { ids, read: true };
+    if (typeof body.nextCursor !== 'string' || !/^[A-Za-z0-9_-]{1,512}$/.test(body.nextCursor)) return { ids, read: false };
+    cursor = body.nextCursor;
+  }
+  return { ids, read: false };
+}
+
+export function buildDealTiming({ events, blockTimes, crow, nowMs, readFrom = 0, complete = true, windowDays = WINDOW_DAYS, cap = CAP, tagged = new Set(), taggedRead = true }) {
   const gaps = [];
   const known = Array.isArray(events);
   if (!known) gaps.push('No operator node served its event log, so every figure reads unknown.');
@@ -95,14 +112,21 @@ export function buildDealTiming({ events, blockTimes, crow, nowMs, readFrom = 0,
 
   const windowFrom = nowMs - windowDays * 86_400_000;
   const all = [];
+  let taggedLeftOut = 0;
   for (const [commitmentId, evs] of byDeal) {
     evs.sort((a, b) => a.seq - b.seq);
     const offered = evs.find((e) => e.type === 'commitment.offered');
     if (!offered) continue;
     const offeredMs = Date.parse(offered.at);
     if (offeredMs < windowFrom || offeredMs > nowMs) continue;
+    if (tagged.has(commitmentId)) {
+      taggedLeftOut += 1;
+      continue;
+    }
     all.push({ commitmentId, evs, offeredMs });
   }
+  if (taggedLeftOut) gaps.push(`${taggedLeftOut} tagged deal${taggedLeftOut === 1 ? ' is' : 's are'} left out of every figure here: a deal the node lists under GET /v1/commitments?tag=* is counted apart.`);
+  if (known && !taggedRead) gaps.push('The tagged deals could not be read (discovery, or the list of tagged deals, did not answer), so a tagged deal in the window is counted here with the others.');
   all.sort((a, b) => b.offeredMs - a.offeredMs || (a.commitmentId < b.commitmentId ? -1 : 1));
   const kept = all.slice(0, cap);
   if (all.length > cap) gaps.push(`The window holds ${all.length} deals; the newest ${cap} are kept, from ${iso(kept[kept.length - 1].offeredMs)}.`);
@@ -258,13 +282,14 @@ export async function run({ op1 = DEFAULTS.op1, op2 = DEFAULTS.op2, rpcs = [DEFA
   const accounts = crowAccounts(discovery, loadFallbackAccounts());
   const log = await readEvents(sources, [op1, op2], { back });
   const events = log ? log.events : null;
+  const tagged = log ? await readTaggedDeals(sources, log.node, discovery) : { ids: new Set(), read: true };
   const blockTimes = await readBlockTimes(sources, rpcs, blocksToRead(events ?? [], nowMs));
-  const body = buildDealTiming({ events, blockTimes, crow: accounts.all, nowMs, readFrom: log?.from ?? 0, complete: log?.complete ?? true });
+  const body = buildDealTiming({ events, blockTimes, crow: accounts.all, nowMs, readFrom: log?.from ?? 0, complete: log?.complete ?? true, tagged: tagged.ids, taggedRead: tagged.read });
   if (!discovery) body.gaps.push("Discovery could not be read, so Crow's accounts come from scripts/metrics/crow-accounts.json only.");
   if (accounts.dealLanesSource !== 'discovery demo.relayer.dealLanes') body.gaps.push(`The deal lanes come from ${accounts.dealLanesSource}.`);
   return {
     ...envelope('deal-timing', { script: 'scripts/metrics/deal-timing.mjs', commit: gitCommit(ROOT), generatedAt: nowMs, sources: sources.list, gaps: body.gaps }),
-    eventLog: log ? { node: log.node, from: log.from, head: log.head, events: log.events.length, complete: log.complete, fundedDeals: fundedDealsIn(log.events) } : null,
+    eventLog: log ? { node: log.node, from: log.from, head: log.head, events: log.events.length, complete: log.complete, fundedDeals: fundedDealsIn(log.events, tagged.ids) } : null,
     ...Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'gaps')),
   };
 }

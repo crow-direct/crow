@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { drawerScript } from './drawer.ts';
-import { CARDS, cardTags, footerHtml } from './footer.ts';
+import { drawerScript } from './brand/drawer.ts';
+import { CARDS, cardTags, footerHtml } from './brand/footer.ts';
 import { button, card, COMPONENTS_CSS, disclosure, headerBar, icon, iconLinks, kitCss, listRows, notice, pill, sectionHead, TOKENS } from './brand/kit.mjs';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

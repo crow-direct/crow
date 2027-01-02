@@ -26,6 +26,8 @@ import {
   type RegistrationStore,
   type StoredRegistration,
   type TestAccount,
+  DealTags,
+  parseTag,
   PROBLEM_BASE,
   PROBLEMS,
   SCHEMA_VERSION,
@@ -39,7 +41,7 @@ import { fetchStarts, HOST_OPEN_FILE_DEALS, openFileDeals, tooManyFileDeals, typ
 import { StorageInbox } from './inbox-store.js';
 import { storageVerdicts } from './verdict-store.js';
 import { StorageLanes } from './lanes.js';
-import { JudgedDealsPerPair, DailyCaps, dailyCapQuota, DEFAULT_JUDGED_DEALS_PER_PAIR, secondsToUtcMidnight, DEFAULT_DAILY_CAPS, DEFAULT_RATE, FLOOD_CEILING, wholeNumberVar } from './limits.js';
+import { JudgedDealsPerPair, DailyCaps, dailyCapQuota, DEFAULT_JUDGED_DEALS_PER_PAIR, secondsToUtcMidnight, DEFAULT_DAILY_CAPS, DEFAULT_RATE, DEFAULT_TAGGED, FLOOD_CEILING, wholeNumberVar } from './limits.js';
 import type { WorldStorage } from './storage.js';
 import { dealFacts, Telemetry, type DayFacts, type HeldRejectEvent, type TelemetryOptions } from './telemetry.js';
 
@@ -208,6 +210,7 @@ const onChainClock = (budget: TimeoutBudgetRows, skewMs: () => number): TimeoutB
 });
 export const networkOf = (chainId: number): Network => (chainId === 84532 ? BASE_SEPOLIA : SEPOLIA);
 const explorerOf = (chainId: number): string => (TEST_CHAINS[chainId] ?? TEST_CHAINS[11155111]!).explorer;
+export const DEAL_TAG_LABELS: readonly string[] = ['gameplay'];
 const FAUCET_PER_CLIENT = 50;
 const FAUCET_MINTS_PER_DAY = 600;
 const REGISTRATION_TTL_MS = 365 * 86_400_000;
@@ -240,6 +243,41 @@ export function damagedBooks(books: ReadonlyArray<readonly [Hex32, Book]>): Map<
     }
   }
   return out;
+}
+
+const NO_EVENT = `0x${'00'.repeat(32)}`;
+
+export function aheadOfLog(books: ReadonlyArray<readonly [Hex32, Book]>, log: readonly SettlementEvent[]): { putBack: SettlementEvent[]; from: Hex32[]; ahead: Map<Hex32, string> } {
+  const lost = (b: Book, all: readonly SettlementEvent[]): SettlementEvent[] => {
+    const out = new Map<number, SettlementEvent>();
+    for (const r of Object.values(b.replays ?? {})) for (const e of r?.result?.events ?? []) if (all[e.seq]?.hash !== e.hash) out.set(e.seq, e);
+    return [...out.values()].sort((x, y) => x.seq - y.seq);
+  };
+  const next = new Map<number, SettlementEvent>();
+  const from = new Set<Hex32>();
+  let exact = true;
+  for (const [id, b] of books) {
+    for (const e of lost(b, log)) {
+      if ((next.get(e.seq) ?? e).hash !== e.hash) exact = false;
+      next.set(e.seq, e);
+      from.add(id);
+    }
+  }
+  const tail = [...next.values()].sort((x, y) => x.seq - y.seq);
+  exact &&= tail.every((e, i) => e.seq === log.length + i && e.prevHash === (i ? tail[i - 1]!.hash : (log.at(-1)?.hash ?? NO_EVENT)));
+  const putBack = exact ? tail : [];
+  const all = putBack.length ? [...log, ...putBack] : log;
+  const offered = new Set(all.flatMap((e) => (e.type === 'commitment.offered' && e.commitmentId ? [lc(e.commitmentId)] : [])));
+  const ahead = new Map<Hex32, string>();
+  for (const [id, b] of books) {
+    const why = [
+      ...(offered.has(lc(id)) ? [] : ['its commitment.offered event']),
+      ...lost(b, all).map((e) => `event ${e.seq} (${e.type}) of a stored answer, a number ${e.seq < all.length ? 'the log gave to another event' : "past the log's end"}`),
+      ...(typeof b.lastEventSeq !== 'number' || b.lastEventSeq < all.length ? [] : [`its last event, number ${b.lastEventSeq}`]),
+    ];
+    if (why.length) ahead.set(id, why.join('; '));
+  }
+  return { putBack, from: putBack.length ? [...from] : [], ahead };
 }
 
 async function dealOfRequest(request: Request): Promise<Hex32 | undefined> {
@@ -290,14 +328,16 @@ class PagedLog<T> {
     for (let i = 0, keys = Object.keys(out); i < keys.length; i += 100) await this.storage.put(Object.fromEntries(keys.slice(i, i + 100).map((k) => [k, out[k]])));
   }
 
-  async append(items: readonly T[]): Promise<void> {
-    if (items.length === 0) return;
+  pages(items: readonly T[]): Record<string, T[]> {
     const first = Math.floor(this.entries.length / PagedLog.PAGE);
+    const tail = items.length ? [...this.entries.slice(first * PagedLog.PAGE), ...items] : [];
+    const out: Record<string, T[]> = {};
+    for (let i = 0; i < tail.length; i += PagedLog.PAGE) out[`${this.prefix}${String(first + i / PagedLog.PAGE).padStart(8, '0')}`] = tail.slice(i, i + PagedLog.PAGE);
+    return out;
+  }
+
+  add(items: readonly T[]): void {
     this.entries.push(...items);
-    const last = Math.floor((this.entries.length - 1) / PagedLog.PAGE);
-    const out: Record<string, unknown> = {};
-    for (let p = first; p <= last; p++) out[`${this.prefix}${String(p).padStart(8, '0')}`] = this.entries.slice(p * PagedLog.PAGE, (p + 1) * PagedLog.PAGE);
-    for (let i = 0, keys = Object.keys(out); i < keys.length; i += 100) await this.storage.put(Object.fromEntries(keys.slice(i, i + 100).map((k) => [k, out[k]])));
   }
 }
 
@@ -626,6 +666,7 @@ export async function fileUses(chain: SimChain | EvmSettlement, unretired: (id: 
 
 export class PublicWorld {
   verdicts?: VerdictDesk;
+  tags?: DealTags;
   private persisted: number;
   private persisting: Promise<void> = Promise.resolve();
   private failed = false;
@@ -774,6 +815,15 @@ export class PublicWorld {
       for (const [id, why] of setAside) o.onError?.(new Error(`World set aside the stored row b:${id}: ${why}. It answers 503 to every request about that deal, sends none of its timeouts, and leaves the row in storage; restore World to a moment before the damage to bring the deal back (docs/world-recovery.md)`));
       const books = await withoutDeletedTerms(storage, stored.filter(([id]) => !setAside.has(id)));
       const events = await PagedLog.load<SettlementEvent>(storage, 'e:');
+      const torn = aheadOfLog(books, events.all());
+      if (torn.putBack.length) {
+        await storage.batch(events.pages(torn.putBack));
+        events.add(torn.putBack);
+        o.onError?.(new Error(`World put ${torn.putBack.length === 1 ? '1 event' : `${torn.putBack.length} events`} back into the stored log, from number ${torn.putBack[0]!.seq}: an interrupted save had stored the deal ${torn.from.length === 1 ? 'row' : 'rows'} ${torn.from.map((id) => `b:${id}`).join(', ')} and not these events. They are the log's next entries, taken whole from the answers those rows keep, and nothing else changed`));
+      }
+      if (torn.ahead.size) {
+        o.onError?.(new Error(`World found ${torn.ahead.size === 1 ? 'a stored deal row' : `${torn.ahead.size} stored deal rows`} ahead of the stored log, as after an interrupted save: ${[...torn.ahead].map(([id, why]) => `b:${id} (the log lacks ${why})`).join(', ')}. It changed nothing in storage and set no deal aside: each deal goes on from its row, with its judges and timeouts, while its history and receipts lack those events. To bring them back, restore World to a moment before that save (docs/world-recovery.md)`));
+      }
       const issued = await storage.get<{ next: number; at: number }>('eh');
       if (issued && issued.next > events.all().length) {
         const r = { from: events.all().length, to: issued.next, at: new Date(issued.at).toISOString() };
@@ -835,6 +885,7 @@ export class PublicWorld {
     if (faucetAmount > faucetMaxAmount) throw new Error(`faucetAmount ${faucetAmount} is above faucetMaxAmount ${faucetMaxAmount}`);
     const faucetWindowSec = o.faucetWindowSec ?? 3600;
     const faucetPerClient = o.faucetPerClient ?? FAUCET_PER_CLIENT;
+    const taggedFaucetGrants = wholeNumberVar(o.env, 'TAGGED_FAUCET_GRANTS_PER_DAY', DEFAULT_TAGGED.faucetGrants);
     const tokenAmount = (v: bigint): TokenAmount => ({ token, amount: v.toString() }) as TokenAmount;
     const registration = async (address: Address): Promise<AdjudicatorRegistration | null> => {
       const r = await registrations.get(address);
@@ -856,7 +907,7 @@ export class PublicWorld {
       judgment: (id) => records.get(id) ?? null,
       judgments: recordsOf,
       deletion: (id, op) => deletions.log?.get(id, op) ?? null,
-      faucet: grantFrom({ storage, ledger, club, principal, domain, token, symbol, amount: faucetAmount, maxAmount: faucetMaxAmount, windowSec: faucetWindowSec, perClient: faucetPerClient, secret, now, ...(live ? { live } : {}) }),
+      faucet: grantFrom({ storage, ledger, club, principal, domain, token, symbol, amount: faucetAmount, maxAmount: faucetMaxAmount, windowSec: faucetWindowSec, perClient: faucetPerClient, taggedGrantsPerDay: taggedFaucetGrants, secret, now, ...(live ? { live } : {}) }),
     };
     const gasQuote = o.live ? (o.env['OPERATOR_FEE_GAS'] ?? '0') : undefined;
     const operatorFee = operatorFeeFromEnv(o.env, lc(key('demo-operator-fees').address) as Address, token, gasQuote);
@@ -870,6 +921,17 @@ export class PublicWorld {
     const turnsDeclined = new Map<Hex32, DeclinedTurn>();
     const waiting = new Map<Hex32, WaitingTurn>();
     const held = new Map<Hex32, HeldReject>(Array.from(await storage.list<HeldReject>({ prefix: 'hr:' }), ([k, v]) => [k.slice(3) as Hex32, v]));
+    const tagRows = o.env?.DEAL_TAGS === 'on' ? Array.from(await storage.list<{ tag?: unknown } | null>({ prefix: 'tg:' })) : undefined;
+    const readable = (tagRows ?? []).flatMap(([k, v]) => (typeof v?.tag === 'string' && typeof parseTag(v.tag, DEAL_TAG_LABELS) !== 'string' ? [[k.slice(3) as Hex32, v.tag] as const] : []));
+    if (tagRows && readable.length < tagRows.length) o.onError?.(new Error(`World could not read ${tagRows.length - readable.length} of ${tagRows.length} stored deal tag rows (tg:), so those deals are served without a tag. The rows are kept as they are`));
+    const tags = tagRows
+      ? new DealTags({
+          labels: DEAL_TAG_LABELS,
+          seatsPanel: needsPanel,
+          rows: readable,
+          save: (id, tag) => (tag === undefined ? storage.delete([`tg:${id}`]).then(() => undefined) : storage.put({ [`tg:${id}`]: { tag, at: now() } })),
+        })
+      : undefined;
     const operators: Operator[] = [];
     const publicUrls = String(o.env?.OPERATOR_URLS ?? '').split(',').map((u) => trimTrailingSlashes(u.trim())).filter((u) => /^https:\/\//.test(u));
     const rate = o.rateLimit ?? { writes: wholeNumberVar(o.env, 'RATE_WRITES_PER_MIN', DEFAULT_RATE.writes), reads: wholeNumberVar(o.env, 'RATE_READS_PER_MIN', DEFAULT_RATE.reads), windowMs: 60_000 };
@@ -882,7 +944,11 @@ export class PublicWorld {
       verdicts: wholeNumberVar(o.env, 'VERDICTS_PER_CLIENT_PER_DAY', DEFAULT_DAILY_CAPS.verdicts),
       verdictsAll: wholeNumberVar(o.env, 'VERDICTS_PER_DAY', DEFAULT_DAILY_CAPS.verdictsAll),
       verdictWork: wholeNumberVar(o.env, 'VERDICT_WORK_PER_CLIENT_PER_DAY', DEFAULT_DAILY_CAPS.verdictWork),
+      taggedDeals: wholeNumberVar(o.env, 'TAGGED_DEALS_PER_DAY', DEFAULT_TAGGED.deals),
+      taggedFundedDeals: wholeNumberVar(o.env, 'TAGGED_FUNDED_DEALS_PER_DAY', DEFAULT_TAGGED.fundedDeals),
     };
+    const tagRate = { reads: wholeNumberVar(o.env, 'TAGGED_READS_PER_MIN', DEFAULT_TAGGED.readsPerMin), writes: wholeNumberVar(o.env, 'TAGGED_WRITES_PER_MIN', DEFAULT_TAGGED.writesPerMin) };
+    const tagLimits = { dealsPerDay: capLimits.taggedDeals, fundedDealsPerDay: capLimits.taggedFundedDeals, faucetGrantsPerDay: taggedFaucetGrants, day: 'UTC' };
     const judgedPerPair = new JudgedDealsPerPair(storage, now, secret, o.judgedDealsPerPairPerDay ?? wholeNumberVar(o.env, 'JUDGED_DEALS_PER_PAIR_PER_DAY', DEFAULT_JUDGED_DEALS_PER_PAIR));
     const caps = new DailyCaps(storage, now, secret, capLimits);
     let ourAddresses: ReadonlySet<string> = new Set();
@@ -1044,8 +1110,9 @@ export class PublicWorld {
           notices,
           ...(feedback ? { feedback } : {}),
           dealKeys: dealKeysOf,
+          ...(tags ? { tags, tagRate, tagLimits } : {}),
           log: (e) =>
-            telemetry.request({ requestId: e.requestId, at: Math.floor(now() / 1000), node: i === 1 ? 1 : 0, method: e.method, route: e.route, status: e.status, ...(e.problem ? { problem: e.problem } : {}), ms: e.ms }),
+            telemetry.request({ requestId: e.requestId, at: Math.floor(now() / 1000), node: i === 1 ? 1 : 0, method: e.method, route: e.route, status: e.status, ...(e.problem ? { problem: e.problem } : {}), ms: e.ms, ...(e.tag ? { tag: e.tag } : {}) }),
         }),
       );
     }
@@ -1191,6 +1258,7 @@ export class PublicWorld {
     deskAlive = () => !world.broken;
     await verdicts.load();
     world.verdicts = verdicts;
+    if (tags) world.tags = tags;
     await world.look();
     if (world.due || !world.ready()) world.stir();
     return world;
@@ -1199,14 +1267,15 @@ export class PublicWorld {
   private readonly facts: DayFacts = async (day, window) => {
     const chain = this.chain;
     const log = chain.log();
-    if (chain instanceof EvmSettlement) return { ...dealFacts(log, (id) => chain.finality(id as Hex32) ?? undefined, window), journalEntries: log.length, liveJudges: await this.panel.budget.on(day) };
+    const tagged = (id: string) => this.tags?.of(id as Hex32) !== undefined;
+    if (chain instanceof EvmSettlement) return { ...dealFacts(log, (id) => chain.finality(id as Hex32) ?? undefined, window, tagged), journalEntries: log.length, liveJudges: await this.panel.budget.on(day) };
     const ids = [...new Set(log.flatMap((e) => (e.type === 'commitment.offered' && e.commitmentId ? [e.commitmentId] : [])))];
     const views = new Map(await Promise.all(ids.map(async (id) => [id, await chain.state(id)] as const)));
     const finality = (id: string) => {
       const v = views.get(id as Hex32);
       return v ? { settledAt: v.settledAt ?? null, finalAt: v.finalAt ?? null } : undefined;
     };
-    return { ...dealFacts(log, finality, window), journalEntries: chain.journalLength(), liveJudges: await this.panel.budget.on(day) };
+    return { ...dealFacts(log, finality, window, tagged), journalEntries: chain.journalLength(), liveJudges: await this.panel.budget.on(day) };
   };
 
   secretsForTest(): string[] {
@@ -1296,9 +1365,10 @@ export class PublicWorld {
     const attempt = this.persisting.then(async () => {
       if (this.live) {
         const { books, events, mandates, relayed } = this.live.evm.drain();
-        for (let i = 0; i < books.length; i += 100) await this.telemetry.storage.put(Object.fromEntries(books.slice(i, i + 100).map(([id, b]) => [`b:${id}`, b])));
-        await this.live.events.append(events);
-        await this.live.mandates.append(mandates);
+        const rows = { ...Object.fromEntries(books.map(([id, b]) => [`b:${id}`, b])), ...this.live.events.pages(events), ...this.live.mandates.pages(mandates) };
+        if (Object.keys(rows).length) await this.telemetry.storage.batch(rows);
+        this.live.events.add(events);
+        this.live.mandates.add(mandates);
         await this.live.settlement.chain.release(relayed);
         return;
       }
@@ -1781,6 +1851,7 @@ function grantFrom(w: {
   maxAmount: bigint;
   windowSec: number;
   perClient: number;
+  taggedGrantsPerDay: number;
   secret: string;
   now: () => number;
   live?: LiveWorld;
@@ -1789,7 +1860,7 @@ function grantFrom(w: {
   let counting: Promise<unknown> = Promise.resolve();
   const granting = new Set<string>();
   let today = { day: '', minted: 0 };
-  return async (address, { client, amount = w.amount, paymentAddress = address }): Promise<FaucetOutcome> => {
+  return async (address, { client, amount = w.amount, paymentAddress = address, tag }): Promise<FaucetOutcome> => {
     if (amount > w.maxAmount) return { ok: false, problem: problem('invalid_terms', `amount ${amount} is above this faucet's cap of ${w.maxAmount} base units a grant (${tokenText(w.maxAmount.toString(), w.symbol)}; demo.faucet.maxGrant in discovery)`), field: 'amount' };
     const now = w.now();
     const windowMs = w.windowSec * 1000;
@@ -1802,8 +1873,13 @@ function grantFrom(w: {
       if (!c || now - c.start >= windowMs) c = { start: now, count: 0 };
       if (c.count >= w.perClient) return { ok: false, problem: problem('rate_limited', 'too many faucet grants from this client; retry later'), retryAfterSec: retryAfterSec(c.start + windowMs) };
       if (granting.has(address)) return { ok: false, problem: problem('rate_limited', `a grant to ${address} is in progress; one grant per address per window`), retryAfterSec: retryAfterSec(now + 15_000) };
+      const taggedDay = `fgt:${new Date(now).toISOString().slice(0, 10)}`;
+      const taggedSoFar = tag === undefined ? 0 : ((await w.storage.get<number>(taggedDay)) ?? 0);
+      if (tag !== undefined && taggedSoFar >= w.taggedGrantsPerDay) {
+        return { ok: false, problem: problem('rate_limited', `the faucet's ${w.taggedGrantsPerDay} grants for tagged requests today (UTC) are used (tags.limits in discovery); retry after 00:00 UTC. Untagged grants are not counted here`), retryAfterSec: secondsToUtcMidnight(now) };
+      }
       c.count++;
-      await w.storage.put({ [clientKey]: c });
+      await w.storage.put({ [clientKey]: c, ...(tag === undefined ? {} : { [taggedDay]: taggedSoFar + 1 }) });
       granting.add(address);
       if (now - prunedAt >= windowMs) {
         prunedAt = now;
@@ -1820,13 +1896,13 @@ function grantFrom(w: {
     const refused = await step;
     if (refused) return refused;
     try {
-      return await grant(address, paymentAddress, amount, now, windowMs, retryAfterSec);
+      return await grant(address, paymentAddress, amount, now, windowMs, retryAfterSec, tag !== undefined);
     } finally {
       granting.delete(address);
     }
   };
 
-  async function grant(address: Address, payTo: Address, amount: bigint, now: number, windowMs: number, retryAfterSec: (at: number) => number): Promise<FaucetOutcome> {
+  async function grant(address: Address, payTo: Address, amount: bigint, now: number, windowMs: number, retryAfterSec: (at: number) => number, tagged: boolean): Promise<FaucetOutcome> {
     const scope = rebindToken(wideScope(['buyer', 'seller'], wholeSecond(now + 30 * 86_400_000)), TOKEN, w.token);
     const mandate = await mandateFor({ name: `${w.principal.label}`, key: w.principal.privateKey, address: w.principal.address }, address, w.club.id, scope, wholeSecond(now), w.domain);
     const p = await w.ledger.admit(mandate);
@@ -1835,7 +1911,8 @@ function grantFrom(w: {
     const held = BigInt((await w.ledger.balances([payTo]))[payTo]?.amount ?? '0');
     if (!w.live || held < amount) {
       const day = `fm:${new Date(now).toISOString().slice(0, 10)}`;
-      if (w.live) {
+      const counted = w.live !== undefined && !tagged;
+      if (counted) {
         if (today.day !== day) {
           const stored = (await w.storage.get<number>(day)) ?? 0;
           if (today.day !== day) today = { day, minted: stored };
@@ -1843,7 +1920,7 @@ function grantFrom(w: {
         if (today.minted >= FAUCET_MINTS_PER_DAY) return { ok: false, problem: problem('rate_limited', `the faucet's ${FAUCET_MINTS_PER_DAY} mints for today (UTC) are spent; ${w.symbol} on this chain is open-mint, so you can also mint it yourself`), retryAfterSec: retryAfterSec(Date.parse(`${day.slice(3)}T00:00:00Z`) + 86_400_000) };
         today.minted++;
       }
-      await w.storage.put({ [`fa:${address}`]: now, ...(w.live ? { [day]: today.minted } : {}) });
+      await w.storage.put({ [`fa:${address}`]: now, ...(counted ? { [day]: today.minted } : {}) });
       try {
         tx = (await w.ledger.grant(payTo, amount)).tx;
       } catch (e) {
