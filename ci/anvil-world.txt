@@ -6,6 +6,7 @@ apps/demo-cloud/src/timeouts.anvil.test.ts
 apps/demo-cloud/src/first-take.anvil.test.ts
 apps/adjudicator/src/drand-contract.redteam.test.ts
 apps/demo-cloud/src/write-faults.anvil.test.ts
+apps/demo-cloud/src/interrupted-save.anvil.test.ts
 examples/e2e-adjudicator.test.ts
 examples/send-timeout.test.ts
 examples/signer-anvil.test.ts

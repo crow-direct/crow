@@ -18,7 +18,8 @@ Exit status: 0 released, or a refund by agreement approved; 3 waiting for an app
 
 **A rehearsal** runs a structured request up to the approval card and funds nothing. It parses the request, checks the grant, takes the seller's free quote, and checks the offer against the rules, the grant's counts and the vault balance. It ends with one `rehearsal` line: `pass`, every finding, and the `card` an approver would see (the task, the seller, the scope, the total in base units, the delivery time, and whether it buys on its own or asks). `owners: true` marks a finding that is the owners' to fix: a grant that does not cover the rules, or a vault that holds less than the purchase needs (a note, not a failure: the run asks for funds as usual). A pass ends the job `rehearsed` (exit 0) and adds a line to `rehearsals.jsonl`; a failure exits 4. `--reuse-today` answers from a pass earlier that UTC day for the same task, scope and budget, with no new quote.
 - It costs one quote: the seller signs an offer that lapses unfunded. Nothing is written on the chain.
-- It refuses plain words (they need the models) and tasks that buy through the seller's inbox (an inbox quote is a real proposal, which `resume` would carry on after a restart).
+- It refuses plain words (they need the models).
+- For a task that buys through the seller's inbox it checks the request, the grant and the scope, and asks for no price: an inbox quote is a real proposal, which `resume` would carry on after a restart. A pass then has a note that says so and no `card`, and adds no line to `rehearsals.jsonl`.
 - A pass says nothing about the run's price: the run quotes again and makes every check again.
 
 **`tasks`** prints one JSON line per approved task: `task`, `seller` (its name), `fields` (the task's scope rules) and `mostBaseUnits` (the lower of the task's `most` and `mostPerJob`). It prints no address, link or approver.

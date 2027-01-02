@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { CrowSlackApp, type Slack } from '../../apps/slack-app/src/app.ts';
 import { scripted, type Provider, type ScriptStep } from '../duet/providers.ts';
 import { Secrets } from '../duet/record.ts';
 import { bindingOf, grantId, headroomProblems, newAgentKeys, testChainProblem } from '../../examples/procure-chain.ts';
@@ -2198,14 +2199,39 @@ describe('rehearsals: everything up to the approval card, with nothing funded', 
     expect(r.world.funded).toEqual([]);
   });
 
-  it('refuses an inbox task before any quote, since an inbox quote is a real proposal a restart would resume', async () => {
-    const rules = rulesWith((raw) => { delete raw.tasks[0].quote; raw.tasks[0].inbox = { card: 'https://crow.direct/agents/test-seller/agent.json', offer: 'squares', waitSec: 60 }; });
+  const inboxRules = () => rulesWith((raw) => { delete raw.tasks[0].quote; raw.tasks[0].inbox = { card: 'https://crow.direct/agents/test-seller/agent.json', offer: 'squares', waitSec: 60 }; });
+
+  it('checks an inbox task without asking for a price, since an inbox quote is a real proposal a restart would resume', async () => {
+    const rules = inboxRules();
     const r = await rehearse({ rules });
-    expect(r.result.state).toBe('refused');
+    expect(r.result.state).toBe('rehearsed');
     expect(r.world.quoted).toEqual([]);
-    expect(rehearsal(r).findings).toEqual([expect.stringMatching(/inbox/)]);
+    expect(r.world.funded).toEqual([]);
+    expect(rehearsal(r)).toMatchObject({ pass: true, findings: [], notes: [expect.stringMatching(/inbox/)] });
+    expect(existsSync(join(r.folder, REHEARSALS))).toBe(false);
     expect(JSON.parse(readFileSync(join(r.folder, 'jobs', r.result.jobId, 'job.json'), 'utf8')).inbox).toBeUndefined();
     expect(await resumeJobs({ folder: r.folder, rules: rules.rules, rulesBytes: rules.bytes, vault: r.world.vault, refusedTexts, chain: chainFor(rulesHash(rules.bytes)), report: () => {} })).toEqual([]);
+  });
+
+  it.each([
+    { name: 'sends one proposal and asks the approver', text: 'buy\ntask: squares\nrows: 5', quoted: 1, says: /Tap Approve purchase to hold/ },
+    { name: 'stops on a scope outside the task', text: 'buy\ntask: squares\nrows: 500', quoted: 0, says: /Not bought: .* scope: / },
+    { name: 'stops on a grant that does not cover the rules', text: 'buy\ntask: squares\nrows: 5', chainSalt: `0x${'00'.repeat(32)}` as const, quoted: 0, says: /Not bought: .* grant: / },
+  ])('a buy form sent through the Slack app for an inbox task $name, and funds nothing by itself', async ({ text, quoted, says, chainSalt }) => {
+    const folder = mkdtempSync(join(tmpdir(), 'procure-'));
+    const world = fakeVault(() => offer({ total: '2500000' }), { folder });
+    const posts: string[] = [];
+    const post = async (m: J) => { posts.push(m.text); return '1.2'; };
+    const app = new CrowSlackApp({ post, update: post, ephemeral: post } as unknown as Slack, async (args, o = {}) => {
+      const r = await job({ folder, rules: inboxRules(), world: () => world, models: noModels, text: o.stdin!, jobId: args[3]!, inProcess: false, ...(chainSalt ? { chainSalt } : {}), extra: { rehearse: args[0] === 'rehearse' } as Partial<Env> });
+      for (const l of r.lines) o.onLine?.(l);
+      return { code: 0, lines: r.lines, stderr: '', stdout: Buffer.alloc(0) };
+    }, { teamId: 'T1', channels: ['C1'], requesters: ['U2'], approvers: ['U1'], folder, deliver: 'file', maxFileBytes: 1000, botUserId: 'UCROW', botId: 'BCROW' }, { now: () => NOW });
+    await app.handle({ type: 'events_api', envelope_id: 'e1', payload: { team_id: 'T1', event_id: 'Ev1', event: { type: 'app_mention', channel: 'C1', ts: '1764669600.000100', user: 'U2', text: `<@UCROW> ${text}` } } });
+    await app.idle();
+    expect(posts.at(-1)).toMatch(says);
+    expect(world.quoted).toHaveLength(quoted);
+    expect(world.funded).toEqual([]);
   });
 
   it('takes buy lines only and builds no model; a malformed request fails with the parser\'s words', async () => {

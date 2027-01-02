@@ -1,6 +1,6 @@
 // T-509 (row N180): converts each fetched security review report to the security-review form's JSON by fixed
 // rules, fills the form's terms with what the report itself states, and runs today's checks with the adjudicator's
-// own first stage (examples/check-delivery.ts, unchanged). Writes results.json beside this file: counts, check
+// own first stage (examples/check-delivery.ts, unchanged). Writes results.json beside this file: counts by set, check
 // results and causes, and no report text. The converted reports and terms stay in <out folder>.
 //
 //   node docs/report-corpus/fetch.mjs <corpus folder>
@@ -544,5 +544,5 @@ for (const set of [...new Set(rows.map((x) => x.set)), 'all']) {
 }
 // The form measured, by version and hash: tests/security-review-form.test.ts fails when the template changes and
 // this file was not rewritten by a new run (T-534).
-if (!only) writeFileSync(join(here, 'results.json'), JSON.stringify({ template: 'examples/seller-adapter.template.json', form: template.form ?? { name: 'security-review', version: 1 }, templateSha256, summary, reports: rows }, null, 2) + '\n');
+if (!only) writeFileSync(join(here, 'results.json'), JSON.stringify({ template: 'examples/seller-adapter.template.json', form: template.form ?? { name: 'security-review', version: 1 }, templateSha256, summary }, null, 2) + '\n');
 console.log(JSON.stringify(summary, null, 2));

@@ -1,5 +1,5 @@
 import { demoRegistry } from '@holdback/demo/agents/bench.js';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { BalanceRow, BeatTranscript, DemoEvent } from '../transcript/types.js';
 import { renderMarkdown } from '../transcript/render-md.js';
 import { demoSource } from './demo.js';
@@ -257,6 +257,21 @@ describe('beat 6a on SimChain: base64 injection, escalation, appeal reject (T-01
     const md = renderMarkdown(t);
     expect(md).toMatch(/^## Panel: Clearfield Adjudication \(Bench A\)$/m);
     expect(md).toMatch(/^## Panel: Atrium Appeals \(Bench C\)$/m);
+  });
+
+  it('the second delivery starts after the last event of the first, when the clock moves between the two readings that end the first job', async () => {
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 2));
+    try {
+      const t = await simchainSource().run(6);
+      const times = t.events.map((e) => e.atMs);
+      expect(times).toEqual([...times].sort((a, b) => a - b));
+      const last = t.events.findIndex((e) => e.kind === 'shared-record');
+      expect(t.events[last + 1]).toMatchObject({ kind: 'balances', label: 'second delivery, before' });
+      expect(t.events[last + 1]!.atMs).toBe(t.events[last]!.atMs + 1);
+    } finally {
+      clock.mockRestore();
+    }
   });
 });
 
