@@ -651,7 +651,7 @@ async function beatSix(): Promise<BeatTranscript> {
   const injection = await runJob(seedOf(6), (w) => beatInjection(w));
   const tags = await runJob(TAGS_SEED, (w) => beatHiddenTags(w));
   const first = new Narrator(injection).build({ signed: false }).map((x) => x.e);
-  const offset = injection.doneMs + 1;
+  const offset = Math.max(injection.doneMs, ...first.map((e) => e.atMs)) + 1;
   const second = new Narrator(tags)
     .build({ signed: false })
     .map((x) => x.e)

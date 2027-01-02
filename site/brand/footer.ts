@@ -1,4 +1,4 @@
-import { footer } from './brand/kit.mjs';
+import { footer } from './kit.mjs';
 
 export const TAGLINE = 'Verifiable Infrastructure for the Machine Economy';
 export const PITCH_LINE = 'An agent-first API and protocol framework for autonomous commerce.';
