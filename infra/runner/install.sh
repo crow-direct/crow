@@ -139,7 +139,7 @@ if [ -f /etc/systemd/system/crow-procure-resume.service ]; then
 fi
 install -m 0644 -o root -g root "$R"/systemd/crow-* /etc/systemd/system/
 
-[ -f "$ETC/slack-config.json" ] || { say "installed, not started: the Slack app config is missing (deploy.sh uploads it)"; systemctl daemon-reload; return 0; }
+[ -f "$ETC/slack-config.json" ] || { say "installed, not started: the Slack app config is missing (deploy.sh --config)"; systemctl daemon-reload; return 0; }
 [ -f "$SRV/agent/agent.json" ] || { say "installed, not started: the agent folder is missing (deploy.sh --agent)"; systemctl daemon-reload; return 0; }
 slack_up() { host_ready crow-slack.service "$CONNECTED" 90 && host_stays crow-slack.service "$STAY"; }
 host_start crow-slack.service
