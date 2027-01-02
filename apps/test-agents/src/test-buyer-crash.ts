@@ -110,7 +110,7 @@ export async function rig(chain?: Chain): Promise<Rig> {
       let stderr = '';
       child.stdout.on('data', (d: Buffer) => (stdout += d.toString()));
       child.stderr.on('data', (d: Buffer) => (stderr += d.toString()));
-      child.on('exit', (code, signal) => resolve({ code, signal, stdout, stderr, log: readFileSync(log, 'utf8').split('\n').filter(Boolean) }));
+      child.on('close', (code, signal) => resolve({ code, signal, stdout, stderr, log: readFileSync(log, 'utf8').split('\n').filter(Boolean) }));
     });
   };
   let quoting: Promise<unknown> = Promise.resolve();
