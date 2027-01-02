@@ -177,7 +177,7 @@ Read first: `docs/neutrality.md`, `docs/architecture.md`, `docs/judgment-and-def
 
 ## How it is built
 
-A team of Claude Code agents builds the project. They work from `CLAUDE.md`, one task file per change (kept in the private operations repository), architecture decision records or ADRs and a decision log, both in the spec repository's [`decisions/`](https://github.com/crow-direct/crow-spec/tree/main/decisions). For each task, an agent restates the intent, works test first in its own branch and records measured evidence before review. `docs/team.md` describes the process.
+A team of Claude Code agents builds the project. They work from `CLAUDE.md`, one task file per change (kept in the private operations repository), and a decision log in the spec repository's [`decisions/`](https://github.com/crow-direct/crow-spec/tree/main/decisions), which also keeps the architecture decision records (ADRs) of earlier decisions. For each task, an agent restates the intent, works test first in its own branch and records measured evidence before review. `docs/team.md` describes the process.
 
 ## License
 

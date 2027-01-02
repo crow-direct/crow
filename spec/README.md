@@ -1,6 +1,6 @@
 # spec/
 
-The JSON Schemas in `schemas/` (draft 2020-12) are the API contract. Change them only through an ADR and a version bump in each schema's `$id`.
+The JSON Schemas in `schemas/` (draft 2020-12) are the API contract. Change them only through a decision entry and a version bump in each schema's `$id`.
 
 - **`schemas/common.schema.json`:** shared definitions: address, 32-byte hex value, signature, SHA-256 artifact hash, token amount (base units as a decimal string), scope, settlement mode.
 - **`examples/*.example.json`:** one instance per schema. CI validates each example against the schema of the same name.
