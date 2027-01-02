@@ -1,6 +1,6 @@
 # One-Click Escrow harness (T-066) and the benchmark harness (T-412)
 
-Two harnesses share this folder. `bench.mjs` (T-412, roadmap B1) runs the six outsider scenarios of stage 1 and the two setup scenarios of row N160 (T-473), and writes one record per run; its section comes first. `run.mjs` (T-066) runs the homepage prompt and is described after it. `outsider.mjs` is T-328's first outsider runner, kept as it ran; `bench.mjs --live` replaces it for new runs.
+Two harnesses share this folder. `bench.mjs` (T-412, roadmap B1) runs the six outsider scenarios of stage 1 and the two setup scenarios of row N160 (T-473), and writes one record per run; its section comes first. `run.mjs` (T-066) runs the homepage prompt and is described after it.
 
 ## The benchmark harness: `bench.mjs`
 
@@ -163,12 +163,12 @@ Run the same command again: every run gets its own record, named by the time it 
 
 ## The homepage harness: `run.mjs` (T-066)
 
-The harness measures what a fresh assistant needs to run one honest deal from the homepage prompt: the user approvals, the tokens and their cost at Opus 5.5 list prices, and where the time goes. It drives a fresh Claude Code through the Agent SDK and writes one run file, `one-click/<runId>.json`, that Crow Control reads (headline metrics 1 to 3). `outsider.mjs`, beside it, is T-328's harness for runs that start from `llms.txt` alone.
+The harness measures what a fresh assistant needs to run one honest deal from the homepage prompt: the user approvals, the tokens and their cost at Opus 5.5 list prices, and where the time goes. It drives a fresh Claude Code through the Agent SDK and writes one run file, `one-click/<runId>.json`, that Crow Control reads (headline metrics 1 to 3).
 
 ### What a run does
 
 1. Takes the prompt from `DEAL_PROMPT` in `run.mjs`, the text the homepage offered to copy until 2026-12-18. Every request it drives is approved.
-2. Starts a fresh Claude Code in a new, empty temporary folder, with its own temporary folder and npm cache, default permissions, no settings files, no MCP servers and a filtered environment (`ENV_KEEP` in `metrics.mjs`): no Claude, Anthropic, SSH agent or cloud variable of this machine reaches it. Its Bash commands run in Claude Code's OS sandbox, as `outsider.mjs --sandbox` does: no reads of your documents, keys, dotfiles that hold logins or keychain, writes only in the run's folders, and network only to Crow's, npm's and Sepolia's hosts.
+2. Starts a fresh Claude Code in a new, empty temporary folder, with its own temporary folder and npm cache, default permissions, no settings files, no MCP servers and a filtered environment (`ENV_KEEP` in `metrics.mjs`): no Claude, Anthropic, SSH agent or cloud variable of this machine reaches it. Its Bash commands run in Claude Code's OS sandbox: no reads of your documents, keys, dotfiles that hold logins or keychain, writes only in the run's folders, and network only to Crow's, npm's and Sepolia's hosts.
 3. Answers every permission request with "allow" and counts it (`canUseTool`), except a request that names this machine's user's own files or logins (keys, `.env` files, the keychain, `gh`, `wrangler`, `git push`, `ssh`), which it denies and lists in `errors`. It answers a question card with its "yes" option and replies "Yes, go ahead." when the assistant stops to ask in the chat, up to `--max-replies` times. Each of these is an approval.
 4. Records the effort the model ran at from a `PreToolUse` and a `Stop` hook (`input.effort.level`).
 5. Stops when `try.mjs` reports the deal Released or Refunded, or at `--timeout-ms`.

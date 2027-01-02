@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { inScope, scan, scriptComments, solFlagged } from '../scripts/comment-guard.mjs';
+import { inScope, keepReason, scan, scriptComments, solFlagged } from '../scripts/comment-guard.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -18,6 +18,11 @@ describe('no comments in code (N263)', () => {
     expect(texts).toContain('/* why */');
     expect(texts).toContain('/** doc */');
     expect(texts.some((t) => t.includes('text') || t.includes('/* t */'))).toBe(false);
+  });
+
+  it('names the reason for each kept comment and none for an explanation', () => {
+    expect(keepReason('// eslint-disable-line')).toBe('eslint directive');
+    expect(keepReason('// the reason this works')).toBeNull();
   });
 
   it.each([
