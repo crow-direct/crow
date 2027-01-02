@@ -1125,8 +1125,10 @@ export class BuyerSigner {
       if (typeof recorded?.uri !== 'string' || !sources.some((op) => new URL(op).origin === new URL(recorded.uri).origin)) throw new Error(`the operators record the delivery at ${shown(recorded?.uri)}, not on an operator`);
       const up = (await this.#answers(sources, path)).map((a) => a.api);
       const opener = new Agent([...up, ...sources.filter((op) => !up.includes(op))], this.#saved.privateKey, agent.encryptionSecretKey, pin.domain, pin.chain);
-      work = await opener.openDelivery(id);
-      plaintextSha256 = await sha256(new TextEncoder().encode(work));
+      const text = await opener.openDelivery(id);
+      const hashOf = (t: string) => sha256(new TextEncoder().encode(t));
+      work = (await hashOf(text)) === recorded.plaintextSha256 ? text : `\uFEFF${text}`;
+      plaintextSha256 = await hashOf(work);
       if (plaintextSha256 !== recorded.plaintextSha256) throw new Error('the work is not UTF-8 text, or is not the delivery the operators record: this file returns text only');
     }
     const seen = new Set<string>();

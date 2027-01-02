@@ -5787,8 +5787,10 @@ var init_buyer_signer = __esmMin((() => {
 				const recorded = events.find((e) => e.delivery)?.delivery;
 				if (typeof recorded?.uri !== "string" || !sources.some((op) => new URL(op).origin === new URL(recorded.uri).origin)) throw new Error(`the operators record the delivery at ${shown(recorded?.uri)}, not on an operator`);
 				const up = (await this.#answers(sources, path)).map((a) => a.api);
-				work = await new Agent([...up, ...sources.filter((op) => !up.includes(op))], this.#saved.privateKey, agent.encryptionSecretKey, pin.domain, pin.chain).openDelivery(id);
-				plaintextSha256 = await sha256$1(new TextEncoder().encode(work));
+				const text = await new Agent([...up, ...sources.filter((op) => !up.includes(op))], this.#saved.privateKey, agent.encryptionSecretKey, pin.domain, pin.chain).openDelivery(id);
+				const hashOf = (t) => sha256$1(new TextEncoder().encode(t));
+				work = await hashOf(text) === recorded.plaintextSha256 ? text : `\uFEFF${text}`;
+				plaintextSha256 = await hashOf(work);
 				if (plaintextSha256 !== recorded.plaintextSha256) throw new Error("the work is not UTF-8 text, or is not the delivery the operators record: this file returns text only");
 			}
 			const seen = /* @__PURE__ */ new Set();
