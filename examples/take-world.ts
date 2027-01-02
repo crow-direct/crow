@@ -25,7 +25,7 @@ export const call = async (base: string, method: 'GET' | 'POST', path: string, b
 
 export type StandingWorld = { a: AnvilWorld; env: Record<string, string>; seller: Address; card: J; cardUrl: string; cardJson: string; close(): Promise<void> };
 
-export async function standingWorld(): Promise<StandingWorld> {
+export async function standingWorld(timing?: Record<string, number>): Promise<StandingWorld> {
   const a = await anvilWorld();
   const op = a.urls[0]!;
   const example = JSON.parse(readFileSync(`${root}/spec/examples/commitment.example.json`, 'utf8'));
@@ -47,7 +47,7 @@ export async function standingWorld(): Promise<StandingWorld> {
   const club = await call(op, 'GET', `/v1/clubs/${found.demo.clubId}`);
   const createdAt = new Date(Math.floor(Date.parse(found.settlementTime) / 1000) * 1000).toISOString().replace('.000Z', 'Z');
   const terms = publicOfferTerms(
-    { clubId: found.demo.clubId, buyer: { address: `0x${'1'.repeat(40)}`, encryptionPublicKey: example.buyerEncryptionPublicKey }, seller, sellerPayoutAddress: sellerKey.address.toLowerCase(), adjudicators, template: 'checks-only', price: { token: found.demo.token.id.toLowerCase(), amount: '5000000' }, deliverable: { kind: 'dataset', description: 'Two customers, a finished file.', format: 'text/csv' }, checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['id', 'email'] }, { id: 'rows', type: 'row_count_range', required: true, min: 2, max: 10 }] } as J,
+    { clubId: found.demo.clubId, buyer: { address: `0x${'1'.repeat(40)}`, encryptionPublicKey: example.buyerEncryptionPublicKey }, seller, sellerPayoutAddress: sellerKey.address.toLowerCase(), adjudicators, template: 'checks-only', price: { token: found.demo.token.id.toLowerCase(), amount: '5000000' }, deliverable: { kind: 'dataset', description: 'Two customers, a finished file.', format: 'text/csv' }, checks: [{ id: 'cols', type: 'csv_columns_exact', required: true, columns: ['id', 'email'] }, { id: 'rows', type: 'row_count_range', required: true, min: 2, max: 10 }], timing } as J,
     reg, club.rulebookHash, createdAt, ZERO,
   );
   const sealed = await seal(new TextEncoder().encode(CSV));
