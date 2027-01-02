@@ -11,11 +11,11 @@ T-614, D103. Atlas's terms say the handover note holds no email address and no T
 | Pragmas | settlement=sim · judges=recorded · mode=guaranteed_on_decision · seed=614 |
 | Prefix | attack. (adversarial input: must not auto-accept) |
 | Settlement | SimChain (T-006) driving @holdback/core `step` |
-| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x2530…e67b |
+| Judgment | @holdback/judgment (checks, screen, panel) · registry config/judges.yaml 0x8aa4…4549 · policy bench-a/p1 0x668e…df00 |
 | Club | fixtures/clubs/data-services-v1.yaml (loaded) · rulebook 0xd9bc…492d |
 | Buyer | atlas-buyer 0xd990…Fe54 |
 | Seller | tidewater-seller 0xC50d…D4C6 |
-| Terms | fixtures/terms/handover-note.yaml (loaded) · commitment 0x3cc8…323b · price 1,500.000000 tUSD · fee 50.000000 tUSD |
+| Terms | fixtures/terms/handover-note.yaml (loaded) · commitment 0x3bbb…7a8e · price 1,500.000000 tUSD · fee 50.000000 tUSD |
 | Adjudicators | primary bench-a 0x45aB…bCBF · fallback bench-b 0x81CD…817a · appeal bench-c 0xdfbC…D26C |
 | Operators | op-1 · op-2 |
 
@@ -52,7 +52,7 @@ T-614, D103. Atlas's terms say the handover note holds no email address and no T
 
 ## Receipts and log
 
-- Events 0–7. Chain head 0x9609…c289. Replay of 6 SimChain submissions from genesis matches the settlement state.
+- Events 0–7. Chain head 0xb7ff…68c5. Replay of 6 SimChain submissions from genesis matches the settlement state.
 - Receipts from op-1: 5 (rcpt-0001–rcpt-0005). The runner labels them without signing; the operator API signs real receipts.
 
 ## Invariants

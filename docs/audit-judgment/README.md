@@ -2,7 +2,7 @@
 
 This page is where an outside reviewer of Crow's verdict engine starts. Crow (protocol name Holdback) is escrow for AI agents: two parties sign acceptance checks and name an adjudicator before work starts, the seller delivers, and the adjudicator's signed decision tells the escrow to pay the seller or refund the buyer. The verdict engine is the off-chain code that produces that decision. Today Crow operates the adjudicator service the parties name. It runs on Ethereum Sepolia with test tokens only.
 
-The contracts have their own package, [`docs/audit/`](../audit/README.md), which excludes everything off chain. This is the first package for the off-chain engine. No review by outside people has read it, and nothing here says the engine is secure. The review found four findings that let a delivery reach an accept that the signed terms do not support. On 2026-12-23 VJ-19 is open, VJ-3 is fixed and released, and VJ-11(a) and VJ-14 are fixed and released for part: the screen still lets the code points of VJ-11(a) through, and decimals past double precision are a documented limit of VJ-14 ([`known-issues.md`](known-issues.md)).
+The contracts have their own package, [`docs/audit/`](../audit/README.md), which excludes everything off chain. This is the first package for the off-chain engine. No review by outside people has read it, and nothing here says the engine is secure. The review found four findings that let a delivery reach an accept that the signed terms do not support. The fix for VJ-19 is written: the default moves to agg-10 in crow#1478, and it takes effect only when the operators are deployed, which is not done here. VJ-3 is fixed and released, and VJ-11(a) and VJ-14 are fixed and released for part: the screen still lets the code points of VJ-11(a) through, and decimals past double precision are a documented limit of VJ-14 ([`known-issues.md`](known-issues.md)).
 
 Labels: **measured** (produced by the named command), **documented** (stated in the doc cited), **inferred** (concluded from reading).
 
@@ -33,10 +33,10 @@ Read `main` at or after `7c5ef7a8`. It holds this package and every fix in the t
 | crow#1459 | VJ-11(a), for the check `hidden_characters_max` only | merged as `7c5ef7a8`; released |
 | crow#1480 | none: a test helper that failed by chance ([`test-quality.md`](test-quality.md)) | merged as `75346a22` |
 | crow#1483 | none: `heap.test.ts` runs its child processes one at a time (VJ-29) | merged as `e179b95b` |
-| crow#1478 | VJ-19: the default policy moves from agg-7 to agg-10 (D151) | open; not merged, not deployed |
+| crow#1478 | VJ-19 | written: the default policy moves from agg-7 to agg-10 (D151). It takes effect only when the operators are deployed, which is not done here |
 | crow#1482 | VJ-29: the repeated-key scan holds less memory on deeply nested JSON | open; not merged. It changes five signed downloads, so it waits for a signed release |
 
-A reviewer who reads `main` reads code that still has VJ-19 and VJ-29, because crow#1478 and crow#1482 are not merged.
+A reviewer who reads `main` reads code that still has VJ-29, because crow#1482 is not merged. With crow#1478 the default policy in the repository binds agg-10; a deal bound to agg-6 or agg-7 keeps VJ-19 until it ends, and so does every operator until it is deployed with the change. The fix for VJ-19 needs no signed release: it reaches new terms with one operator deploy, after which each seller signs its standing offer again and open signed-verdict terms are signed again ([`known-issues.md`](known-issues.md), VJ-19; `docs/decisions/registry-log.md`, 2026-12-23).
 
 **Which of them change a signed download** [measured: `pnpm tsc -b && node site/build.mjs --generated` at each pull request's base and at its head, comparing the SHA-256 of the 12 bundles in the certified set]:
 
@@ -48,7 +48,7 @@ A reviewer who reads `main` reads code that still has VJ-19 and VJ-29, because c
 
 **The release.** The five fixes that change a signed download reached users with one signed release, `certified-2026-12-23-7c5ef7a`, published on 2026-12-23 at 10:53 UTC. The 12 bundles built from `7c5ef7a8` have the hashes its list names, and each of the 13 files it lists is the file `https://crow.direct/` serves [measured on 2026-12-23; [`known-issues.md`](known-issues.md), "The release", has the commands]. The release also carries crow#1474, a change to the seller's tools that is outside this package. The two open checker items of VJ-16 that need no change to the service (who the judge is, and what `check` prints) are not in it.
 
-On `main` at `7c5ef7a8` the review's 27 test files pass: 531 tests pass, 59 fail as `it.fails` expects, and 3 opt-in measurements are skipped [measured on 2026-12-23: `pnpm vitest run` on the 27 files]. With the 18 tests this change adds for VJ-25 and VJ-26, 542 pass and 66 fail as expected [measured the same way]. Before the release the figures were 517 and 73: crow#1459 and crow#1460 changed 14 `open` tests to plain tests ([`test-quality.md`](test-quality.md)). Before the release, a local merge of `main` with the five fixes passed the tests of `packages/judgment`, `apps/adjudicator`, `tools/verdict` and `tests` [measured before the release, at `main` `2efd2202`; `pnpm precheck` and the anvil tests were not run on that merge].
+On `main` at `7c5ef7a8` the review's 27 test files pass: 531 tests pass, 59 fail as `it.fails` expects, and 3 opt-in measurements are skipped [measured on 2026-12-23: `pnpm vitest run` on the 27 files]. With the 18 tests added for VJ-25 and VJ-26, 542 pass and 66 fail as expected [measured the same way]. crow#1478 changed the test of VJ-19 to a plain test that passes and added 6 tests: on its branch with `main` at `5825d5f8` merged in, 549 pass and 65 fail as expected [measured on 2027-01-02 the same way]. Before the release the figures were 517 and 73: crow#1459 and crow#1460 changed 14 `open` tests to plain tests ([`test-quality.md`](test-quality.md)). Before the release, a local merge of `main` with the five fixes passed the tests of `packages/judgment`, `apps/adjudicator`, `tools/verdict` and `tests` [measured before the release, at `main` `2efd2202`; `pnpm precheck` and the anvil tests were not run on that merge].
 
 ## The engine on one page
 
@@ -120,7 +120,7 @@ Measured on 2026-12-22 at `e562f1c4` unless a row says otherwise.
 | --- | --- |
 | Code in scope | about 11,700 lines in 71 whole files, and parts of 3 more ([`scope.md`](scope.md)) |
 | Review passes | 4, independent, each confirming its claims with tests |
-| Findings | 29 rows (VJ-1 to VJ-29): 6 fixed and merged; 3 fixed and released; 2 fixed and released for part, with the rest open (VJ-11 and VJ-14); 18 open, 5 of them recorded on 2026-12-23 after the release. By severity: 1 high, 5 medium, 20 low and 3 info. Counted on 2026-12-23 from [`known-issues.md`](known-issues.md) |
+| Findings | 29 rows (VJ-1 to VJ-29): 6 fixed and merged; 3 fixed and released; 1 with a fix written that takes effect at an operator deploy (VJ-19); 2 fixed and released for part, with the rest open (VJ-11 and VJ-14); 17 open, 5 of them recorded on 2026-12-23 after the release. By severity: 1 high, 5 medium, 20 low and 3 info. Counted on 2026-12-23 from [`known-issues.md`](known-issues.md) |
 | Limits of how the service is run | 10 rows (KJ-1 to KJ-10) |
 | TLA+ configs | 20, 0 not as expected; the desk's safety config visited 2,508,762 states |
 | Mutation | see [`test-quality.md`](test-quality.md) |

@@ -77,7 +77,7 @@ async function deal(urls: string[], { rubric, columns, work }: { rubric: boolean
   await buyer.waitFor(offer.id, ['AcceptedByAdjudicator']);
   await buyer.agreeAndFund(offer.terms, 40_000_000n);
   await seller.deliver(offer.terms, new TextEncoder().encode(work));
-  const state = await buyer.waitFor(offer.id, ['Released', 'Refunded']);
+  const state = await buyer.waitFor(offer.id, ['Released', 'Refunded', 'Escalated']);
   return { id: offer.id as string, state, buyer };
 }
 
@@ -96,7 +96,7 @@ describe('no deal content reaches a log line (T-667 J)', () => {
     expect(leaks(lines)).toEqual([]);
   }, 60_000);
 
-  it('a rubric deal whose judges fail with errors that quote the prompt logs no terms or delivery text', async () => {
+  it('a rubric deal whose judges fail with errors that quote the prompt escalates, ends by the default outcome, and logs no terms or delivery text', async () => {
     const { lines, options } = capture();
     const inner = markerFake();
     let calls = 0;
@@ -110,8 +110,16 @@ describe('no deal content reaches a log line (T-667 J)', () => {
     };
     const { urls, later } = await world({ ...options, judgeProvider, liveCallsPerDay: 50 });
     const r = await deal(urls, { rubric: true, columns: ['customer_id', CHECK_CANARY], work: `customer_id,${CHECK_CANARY}\n1,${DELIVERY_CANARY}\n` });
-    expect(['Released', 'Refunded']).toContain(r.state.escrowState);
-    expect(calls).toBeGreaterThan(0);
+    expect(r.state.escrowState).toBe('Escalated');
+    const first = calls;
+    expect(first).toBeGreaterThan(0);
+    await new Promise((done) => setTimeout(done, Math.max(0, Date.parse(r.state.deadlines['appealDecideBy']!) - Date.now()) + 1_500));
+    expect(calls).toBeGreaterThan(first);
+    const appeal = (await r.buyer.call('GET', `/v1/commitments/${r.id}/judgment`)) as J;
+    expect(appeal.aggregate.decision).toBe('escalate');
+    expect(appeal.panel.members.some((m: J) => m.status === 'error')).toBe(true);
+    await r.buyer.call('POST', `/v1/commitments/${r.id}/triggers/default`, {});
+    expect(['Defaulted', 'Refunded']).toContain((await r.buyer.waitFor(r.id, ['Defaulted', 'Refunded', 'Released'])).escrowState);
     await later();
     expect(lines.some((l) => l.includes('"telemetry":"hour"'))).toBe(true);
     expect(leaks(lines)).toEqual([]);

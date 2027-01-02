@@ -15,10 +15,10 @@ const VERSIONS: Array<[string, PolicyVersions, boolean]> = [
   ['agg-4 with pair 1', { screenVersion: 'screen-1', promptTemplateHash: TEMPLATE_PAIR.firstHash, appealPromptTemplateHash: TEMPLATE_PAIR.appealHash, aggregationVersion: 'agg-4' }, false],
   ['agg-5 with pair 2', { screenVersion: 'screen-1', promptTemplateHash: TEMPLATE_PAIR_2.firstHash, appealPromptTemplateHash: TEMPLATE_PAIR_2.appealHash, aggregationVersion: 'agg-5' }, false],
   ['agg-6 with pair 3', coded('agg-6'), true],
-  ['agg-7 with pair 3 (the default)', coded('agg-7'), true],
+  ['agg-7 with pair 3', coded('agg-7'), true],
   ['agg-8 with pair 3', coded('agg-8'), true],
   ['agg-9 with pair 3', coded('agg-9'), true],
-  ['agg-10 with pair 3', coded('agg-10'), true],
+  ['agg-10 with pair 3 (the default)', coded('agg-10'), true],
 ];
 
 const A: PanelSeat = { judgeId: 'claude-a', provider: 'anthropic', family: 'claude', model: 'claude-opus-5-5-20260601' };
@@ -159,7 +159,7 @@ describe.each(VERSIONS)('what one judge can do alone: %s', (_name, versions, cod
   });
 });
 
-describe('the default policy (screen-1, pair 3, agg-7) and one model', () => {
+describe('the default policy (screen-1, pair 3, agg-10) and one model', () => {
   it('holds (design limit): one model that sets injectionSuspected on honest work escalates the first instance and then rejects the appeal, so one model alone turns any accept into a refund', async () => {
     const rogue: Answer = (r) => shaped(r, { overall: 'pass', score: 4, suspected: true });
     const first = await run(DEFAULT, THREE, 'first', (s) => (s === 'gemini-a' ? rogue : others('pass')));
@@ -170,9 +170,15 @@ describe('the default policy (screen-1, pair 3, agg-7) and one model', () => {
     expect(appeal.aggregate.passCount).toBe(5);
   });
 
-  it.fails('open VJ-19: under the default policy a seat that goes from fail to silent never raises the decision', async () => {
+  it('under the default policy a seat that goes from fail to silent never raises the decision', async () => {
     const { failing, silent } = await failThenSilent(DEFAULT);
     for (const d of silent) expect(RANK[d]).toBeLessThanOrEqual(RANK[failing]);
+  });
+
+  it.each(['agg-6', 'agg-7'])('kept as released (VJ-19): a deal bound to %s with pair 3 still accepts on two passes when the third seat goes from fail to silent', async (agg) => {
+    const { failing, silent } = await failThenSilent(coded(agg));
+    expect(failing).toBe('escalate');
+    expect(silent).toContain('accept');
   });
 
   it.each(['agg-8', 'agg-9', 'agg-10'])('holds: under %s with pair 3 the same seat going from fail to silent does not raise the decision, and two passes beside a silent seat do not accept', async (agg) => {

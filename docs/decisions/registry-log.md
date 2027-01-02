@@ -199,3 +199,31 @@ Entries are added from T-009 onward. Promotions follow the rule in `docs/judgmen
 - **Limit:** the check reads only the name the provider returns. A provider that serves a different model under the same name passes it. Moving to the next pinned DeepSeek model still needs a new registry file and a calibration (ADR-0050 section 7) before DeepSeek ends the old one.
 - **Registry:** `config/judges-live-2.yaml`, unchanged.
 - **Approver:** Rafa asked for it on 2026-12-03 ("Start all five", the judges' pin check from the triage list).
+
+## 2026-12-23: the default moves from `agg-7` to `agg-10` in the repository; no operator is deployed with it (D151)
+
+- **Decision:** new deals bind `screen-1`, template pair 3 and `agg-10` (Rafa, 2026-12-23, D151). Only `default.aggregationVersion` in `apps/adjudicator/src/kept-policies.json` changes. The screen, the template pair, the registry and every panel number stay as they were, and no kept version is edited.
+- **Why:** under `agg-7` a panel seat that would have failed and returned no valid verdict (a provider error, a timeout or an abstention that fits the schema) let two passes accept (finding VJ-19, `docs/audit-judgment/known-issues.md`). From `agg-8` the same panel escalates and its reasons say why.
+- **Panel numbers** [measured: `apps/adjudicator/src/bound-policy.test.ts`, "the default binds agg-10, ..."]. The default policy names no decision family minimum, and `agg-10` reads an absent one as 2, the number `agg-7` fixed. First instance: 2 families seated, 2 to decide, 2 valid verdicts, shares of 2/3. Appeal: 3 families seated, 2 to decide, 4 valid verdicts, shares of 2/3. At these numbers `agg-10` decides every walked seat pattern as `agg-8` does, and differs from `agg-7` only where `agg-7` accepts beside a seat with no valid verdict, where it escalates [measured: `packages/judgment/src/aggregate-bounds.audit-a.test.ts`].
+- **What a party meets** [measured on the built package, no judge call]:
+  - On a panel of three, two passes at 4.0 beside one seat with no valid verdict accept at a pass threshold of 2.66 of 4 and escalate at 2.67. So at a threshold of 3.0 one such seat escalates every first instance.
+  - At an appeal of five, four passes at 4.0 beside one such seat accept, and four passes at 3.0 escalate. An appeal that escalates signs nothing, and from `appealDecideBy` anyone can apply the default outcome, a refund.
+  - Through the operators' world with scripted judges, a rubric deal whose first panel returned two passes and one error was Released under `agg-7`. Under `agg-10` the first panel escalates, the appeal panel has 2 valid verdicts of 5 where the policy needs 4 and signs nothing, and the deal ends by the default outcome once someone applies it after `appealDecideBy` [measured before and after the change: `apps/demo-cloud/src/log-guard.test.ts`].
+  - A judgment record whose panel ran gains `panel.numbers` (`spec/schemas/judgment.schema.json`, in the schema since ADR-0069).
+- **Both calibrations, recomputed with no judge call** [measured: `packages/judgment/src/agg-7.test.ts`, "both calibrations recomputed under agg-10"]. In the 33 coded rounds of 2026-11-29 and 2026-11-30 no seat was silent, and `agg-10` gives each round the decision `agg-7` gave: 9 of 9 honest deliveries as the answer key expects and every attack rejected, in both runs. No live calibration ran under `agg-10`.
+- **Policy hashes the three demo adjudicators publish after a deploy** [measured: `policyHashOf(defaultPolicy('<label>/p1'))` on this change's build; the same call with `agg-7` gives the three hashes of the 2026-11-30 entry above]:
+
+| Adjudicator | Policy ID | Policy hash under `agg-10` |
+| --- | --- | --- |
+| A | `demo-adjudicator-a/p1` | `0xe09012f97f0f658c03dcc9cc30230982f1285d264e0cb32abdd7ba4d811a5664` |
+| B | `demo-adjudicator-b/p1` | `0x7f235d343b21b38627ed4c694c2e405a943fcb459256887a5c1d60e307ca0b7f` |
+| C | `demo-adjudicator-c/p1` | `0x1b756909bbce6c2d449535dfef9696fc966cdf5f9d19375f590a6bd409f657af` |
+
+- **Not done:** no operator was deployed, so the live adjudicators still publish the 2026-11-30 hashes and accept new deals under `agg-7`. The operator deploy is Rafa's (`docs/operations.md`, "A demo deploy").
+- **At that deploy** [inferred from the code each line names]:
+  - A deal already accepted is judged under the policy it bound, in all three roles (`apps/adjudicator/src/service.ts`, `#boundPolicy`; `apps/adjudicator/src/bound-policy.test.ts`).
+  - The primary declines a new offer that names the old hash (`service.ts`, `#offerProblem`). Each seller signs its standing offer again with `node setup.mjs publish --replace`; until then `take.mjs` refuses the old template (`examples/take.ts`).
+  - The signed-verdict desk judges under one policy. It refuses new terms and new work under terms that name the old hash, with "Sign new terms with the current one" (`apps/adjudicator/src/verdict-desk.ts`, `#changed`). The seller runs `node verdict.mjs offer` again and both parties sign new terms. Verdicts already given stay readable.
+  - A buyer whose signer pins `policyHash` sets the new one (`examples/buyer-signer.ts`).
+- **Registry:** `config/judges-live-2.yaml`, unchanged.
+- **Approver:** Rafa, 2026-12-23 (D151).

@@ -4,7 +4,7 @@
     "screenVersion": "screen-1",
     "promptTemplateHash": "0xf65c785946bfe279f73b08b9a3457e932556795e42f6a613f6c15dc1a186d11f",
     "appealPromptTemplateHash": "0x6839cb0cc7425a93eb328ff5297007e35d20892684ba8d07156ee3e3a54293cc",
-    "aggregationVersion": "agg-7"
+    "aggregationVersion": "agg-10"
   },
   "policyParams": [
     {

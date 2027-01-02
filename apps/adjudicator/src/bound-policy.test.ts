@@ -1,5 +1,5 @@
 import { type Hex32 } from '@holdback/core';
-import { APPEAL_PROMPT_TEMPLATE_3_HASH, fakeProvider, KEPT, loadRegistry, TEMPLATE_PAIR_3, type JudgeProvider, type LoadedRegistry, type RegistryDoc } from '@holdback/judgment';
+import { aggregateByParameters, APPEAL_PROMPT_TEMPLATE_3_HASH, fakeProvider, KEPT, listedNumbers, loadRegistry, TEMPLATE_PAIR_3, type JudgeProvider, type LoadedRegistry, type RegistryDoc } from '@holdback/judgment';
 import { keccak256 } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { demoCsv, DOMAIN, makeCommitment, party, TestSettlement, tusd, type Party } from './_sim.js';
@@ -287,7 +287,7 @@ describe('the kept-policies data file and the code agree (the static check, ADR-
     expect(keptConsistency()).toEqual([]);
   });
 
-  it('carries template pair 3, agg-6 to agg-10, defaults to pair 3 with agg-7 (T-634), and declines a policy that mixes the formats', () => {
+  it('carries template pair 3, agg-6 to agg-10, defaults to pair 3 with agg-10 (D151), and declines a policy that mixes the formats', () => {
     const pair3 = KEPT_POLICIES.templatePairs.find((p) => p.promptTemplateHash === TEMPLATE_PAIR_3.firstHash);
     expect(pair3).toMatchObject({ appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, status: 'kept' });
     expect(KEPT_POLICIES.aggregations.find((a) => a.version === 'agg-6')?.status).toBe('kept');
@@ -295,7 +295,7 @@ describe('the kept-policies data file and the code agree (the static check, ADR-
     expect(KEPT_POLICIES.aggregations.find((a) => a.version === 'agg-8')?.status).toBe('kept');
     expect(KEPT_POLICIES.aggregations.find((a) => a.version === 'agg-9')?.status).toBe('kept');
     expect(KEPT_POLICIES.aggregations.find((a) => a.version === 'agg-10')?.status).toBe('kept');
-    expect(KEPT_POLICIES.default).toMatchObject({ promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, aggregationVersion: 'agg-7' });
+    expect(KEPT_POLICIES.default).toMatchObject({ screenVersion: 'screen-1', promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, aggregationVersion: 'agg-10' });
     const coded = defaultPolicy('t616/p1', { promptTemplateHash: TEMPLATE_PAIR_3.firstHash, appealPromptTemplateHash: APPEAL_PROMPT_TEMPLATE_3_HASH, aggregationVersion: 'agg-6' });
     expect(checkPolicyBinding(coded, policyHashOf(coded)).ok).toBe(true);
     for (const mixed of [{ ...coded, aggregationVersion: 'agg-5' }, defaultPolicy('t616/p2', { promptTemplateHash: '0x4d328a15ef96b9aa0f4166efc720a320f82e9c677fdd8beaff431ecefcc9629b', appealPromptTemplateHash: '0xfc6d93d5441808bbfa690c0402a0ee185eab48c508025f59cf3c4f9f5d8332f1', aggregationVersion: 'agg-6' })]) {
@@ -382,6 +382,16 @@ describe('the kept-policies data file and the code agree (the static check, ADR-
 
   it('the default policy names no decision family minimum, so its hash does not move', () => {
     expect(Object.keys(defaultPolicy('any/p1'))).not.toContain('minDecisionFamilies');
+  });
+
+  it('the default binds agg-10, because from agg-8 on a seat that goes silent where it would have failed escalates instead of letting two passes accept (VJ-19, D151)', () => {
+    const p = defaultPolicy('any/p1');
+    expect(KEPT_POLICIES.default.aggregationVersion).toBe('agg-10');
+    expect(p.aggregationVersion).toBe('agg-10');
+    const bound = checkPolicyBinding(p, policyHashOf(p));
+    expect(bound.ok && bound.value.aggregation).toMatchObject({ parametric: true, statesNumbers: true, aggregate: aggregateByParameters });
+    const shares = { acceptSupermajority: { numerator: 2, denominator: 3 }, rejectSupermajority: { numerator: 2, denominator: 3 } };
+    expect(listedNumbers(p)).toEqual({ firstInstance: { minFamilies: 2, minDecisionFamilies: 2, minValid: 2, ...shares }, appeal: { minFamilies: 3, minDecisionFamilies: 2, minValid: 4, ...shares } });
   });
 
   it('a value dropped from the code without a retired mark fails the check', () => {
