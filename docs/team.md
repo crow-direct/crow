@@ -15,11 +15,11 @@ Rafa adopted these on 2026-11-07 ("Yes, adopt them") after the Change Lifecycles
 | 3. Display and console | Crow Control, claude.ai pages | that surface's render test | none | the agent | 60k tokens |
 | 4. API and operator code | `apps/operator`, `apps/demo-cloud` | that package's tests | none | the agent | 150k tokens |
 | 5. Settlement and judgment code | `packages/settlement/evm`, `packages/judgment` | that package's tests, with anvil | one review or one red team, blocking findings only | the agent, after the review | 250k tokens |
-| 6. Schema and API contract | `spec/schemas/` | `pnpm validate:spec` and the contract test | one review | the agent; the ADR is Rafa's to overrule | 200k tokens |
+| 6. Schema and API contract | `spec/schemas/` | `pnpm validate:spec` and the contract test | one review | the agent; the decision is Rafa's to overrule | 200k tokens |
 | 7. Smart contracts | `contracts/` | `forge test` | one review | the agent; a new world's deploy waits for Rafa | 300k tokens |
 | 8. Deploys and refreshes | the Workers, Crow Control | `pnpm demo-cloud:deploy`: deploy, one test deal, rollback on failure | none | Rafa | 30k tokens |
 | 9. Live tests on testnet | round 1 on Sepolia | one run, then read its log | none | the agent (test ETH only) | 50k tokens a run |
-| 10. Research and decisions | `docs/research/`, D numbers, ADRs | none | none | the agent; Rafa may overrule | 200k tokens |
+| 10. Research and decisions | `docs/research/`, D numbers | none | none | the agent; Rafa may overrule | 200k tokens |
 | 11. CI and repository settings | `.github/`, rulesets | one CI run showing the gate still fails a bad change | none | Rafa | 60k tokens |
 
 Rules for every kind:

@@ -2,7 +2,7 @@
 
 How Crow's system is built on `main`. Every chain deployment runs the phase-one contracts: no party appeals, no bonds, one token, and two money addresses per deal (ADR-0031, ADR-0032 and ADR-0033). SimChain runs no party appeal and no bond either (crow-spec ADR-0072, D133): in every world the first decision by the primary or the fallback adjudicator is final. Their design is the reserved module `appeals-and-bonds.md` in crow-direct/crow-spec.
 
-The decision log and the ADRs, in crow-spec's [`decisions/`](https://github.com/crow-direct/crow-spec/tree/main/decisions), record every decision; where this page and an ADR disagree, the newer ADR holds. The judgment pipeline and its defenses are in [`judgment-and-defenses.md`](judgment-and-defenses.md); the HTTP API is in [`api.md`](api.md).
+The decision log and the ADRs, in crow-spec's [`decisions/`](https://github.com/crow-direct/crow-spec/tree/main/decisions), record every decision; where this page and a decision disagree, the newer decision holds. The judgment pipeline and its defenses are in [`judgment-and-defenses.md`](judgment-and-defenses.md); the HTTP API is in [`api.md`](api.md).
 
 ## What runs where
 

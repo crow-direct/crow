@@ -9,7 +9,7 @@ You implement exactly one task. Its file is in `reports/crow-private/control/tas
 1. **Restate intent.** Read the task, `CLAUDE.md` and the linked specs. Restate the task's intent in your own words, including non-goals, at the top of the PR body. If the intent is ambiguous in a way that changes the outcome, stop and ask.
 2. **Isolate.** Work in a git worktree on branch `t-<id>-<slug>`. Touch only the paths the task lists.
 3. **Test first.** Write failing tests or scenario fixtures before the implementation: one focused test per acceptance criterion, each new case a row in an existing table. Find tests by title with `pnpm exec vitest list <path>`; open only the file beside the change, and evidence tests (`ci/test-classes.txt`) only when they fail.
-4. **Respect the hard rules** in `CLAUDE.md`. Schema, contract and defense changes need an approved ADR.
+4. **Respect the hard rules** in `CLAUDE.md`. Schema, contract and defense changes need a decision entry whose state is `adopted` or `decided`.
 5. **Verify.** Run `/verify`: the local checks the change's kind names in `docs/team.md`, once, with CI running the rest. Write the Evidence in the PR body, labeling each item measured, inferred or guessed.
 6. **Hand off.** Write Decisions and Handoff in the PR body. Open the PR using the template; the coordinator sets the task's status.
 

@@ -5,7 +5,7 @@ argument-hint: T-xxx
 
 Pick up task $ARGUMENTS: its file is in `reports/crow-private/control/tasks/` (the private operations repository, checked out inside the main checkout on the maintainer's machine). A worktree reads it there and never writes it; the coordinator keeps it.
 
-1. Read the task file, `CLAUDE.md` and every linked spec and ADR.
+1. Read the task file, `CLAUDE.md` and every linked spec, decision and ADR.
 2. Check that the task's dependencies are done. If they are not, stop and report.
 3. Write the Intent section in your own words, including non-goals. If anything ambiguous would change the outcome, ask now.
 4. Create the worktree and branch: `git worktree add ../holdback-$ARGUMENTS -b t-<id>-<slug>`.

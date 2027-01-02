@@ -20,9 +20,9 @@ Report a bug with the **Bug** form. A maintainer triages new issues: type, area 
 
 ## Changes that need a maintainer's design approval
 
-- `spec/schemas/`, the API contract: an ADR plus a version bump.
+- `spec/schemas/`, the API contract: a decision entry plus a version bump.
 - `contracts/`: the settlement contracts. Reviewed, with a review by a second model family at milestones.
-- `docs/decisions/`: ADRs are proposed; only a maintainer accepts them.
+- A decision entry, in the spec repository's `decisions/decisions-today.md`: a contributor proposes it; only a maintainer accepts it.
 - `.github/`, `CLAUDE.md` and `.claude/`: maintainers only.
 
 `.github/CODEOWNERS` routes these paths to a maintainer.
